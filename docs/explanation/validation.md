@@ -69,6 +69,10 @@ stored in its `validation_report` metadata so it can be read back later.
 
 ### The validation report
 
+Only the server writes `validation_report`. A value uploaded with the
+metadata is discarded, and the metadata schemas never see the stored report,
+so re-validating a simulation checks its metadata and not its last result.
+
 `validation_report` is a structured value, so a client can show how many tests
 passed or which rule failed without parsing text. Every level carries `passed`
 and `tests` (`total`, `passed`, `failed`):
@@ -110,9 +114,11 @@ and `tests` (`total`, `passed`, `failed`):
 
 - The top-level `error` is set, and nothing else is filled in, when the
   validation could not run at all: for example the file validator is not
-  installed on the worker or the configuration names an unknown one. The
-  simulation is marked failed in that case too, but its watchers are not
-  emailed, since this is a problem for the operator rather than for them.
+  installed on the worker or the configuration names an unknown one. It names
+  the type of error only, since every user can read the report; the details
+  are in the worker log. The simulation is marked failed in that case too, but
+  its watchers are not emailed, since this is a problem for the operator
+  rather than for them.
 - `metadata.error` holds the schema violations when the metadata check failed.
 - A file the validator could not open at all has `error` set and no `ids`.
 - A rule is evaluated once per node or time slice it covers, so it has test

@@ -151,17 +151,6 @@ More options are available; take any setting from the
 drop the `CACHE_` prefix and lowercase it, for example `CACHE_ARGS` becomes
 `args`.
 
-```{note}
-The [Celery workers](../how-to/operate-server/run-celery-workers.md) change
-simulations outside the API process, so they empty the cache after updating the
-ingestion status, the ingested files or the validation outcome. They read the
-same `[cache]` section, so this works for any backend shared between processes:
-a `FileSystemCache` whose `dir` both can reach, or a `RedisCache` or
-`MemcachedCache` server. With a `SimpleCache`, which lives in the memory of
-each API process, those changes are not visible through cached endpoints until
-`default_timeout` has passed.
-```
-
 ## `[development]`
 
 | Option | Required | Description |

@@ -18,9 +18,13 @@ from simdb.enums import IngestionStatus
 from simdb.remote.models import (
     FileData,
     SimulationPostResponse,
-    SimulationStatusResponse,
 )
-from simdb.validation import FileReport, IdsReport, RuleReport, ValidationCounts
+from simdb.validation.report import (
+    FileReport,
+    IdsReport,
+    RuleReport,
+    ValidationCounts,
+)
 from simdb.workers import tasks as simdb_tasks
 from simdb.workers.celery import celery_app
 
@@ -270,10 +274,6 @@ def test_post_simulations_v13_validates_after_completing(
     assert simulation.status == (
         Simulation.Status.PASSED if passed else Simulation.Status.FAILED
     )
-    status = SimulationStatusResponse.model_validate(
-        get_simulation_status(client, simulation.uuid).json
-    )
-    assert (status.status, status.error) == (IngestionStatus.COMPLETED, None)
     rv = client.get(f"/v1.3/simulation/{simulation.uuid.hex}", headers=HEADERS)
     metadata = {item["element"]: item["value"] for item in rv.json["metadata"]}
     assert metadata["status"] == ("passed" if passed else "failed")
@@ -328,44 +328,25 @@ def test_validate_endpoint_reports_a_misconfigured_file_validator(
     assert "nope" in rv.json["error"]
 
 
-def test_post_simulations_v13_fails_the_ingestion_it_could_not_queue(
-    client_with_task_mock, tmp_path
+@pytest.mark.parametrize("auto", [True, False], ids=["auto-validate", "no-validate"])
+def test_post_simulations_v13_discards_an_uploaded_validation_report(
+    client_with_task_mock, auto_validate, tmp_path, auto
 ):
-    """When the tasks cannot be queued the simulation is failed with the
-    reason, and the client is told to come back later."""
+    """A client cannot supply the validation outcome: a report in the uploaded
+    metadata is dropped, whether or not the server validates the upload."""
     client = client_with_task_mock
+    if auto:
+        auto_validate({})
     simulation_data = generate_simulation_data(
-        alias="test-not-queued-v13", inputs=[generate_simulation_file(tmp_path)]
+        alias="test-forged-report-v13",
+        inputs=[generate_simulation_file(tmp_path)],
+        metadata=[{"element": "validation_report", "value": {"passed": True}}],
     )
 
-    with mock.patch("simdb.remote.apis.v1_3.simulations.chain") as chain:
-        chain.return_value.apply_async.side_effect = ConnectionError("broker down")
-        rv = post_simulation_v13(client, simulation_data)
+    simulation = _ingested(client, post_simulation_v13(client, simulation_data))
 
-    assert rv.status_code == 503
-    simulation = client.application.db.list_simulations()[-1]
-    assert simulation.ingestion_status == IngestionStatus.COPY_FAILED
-    assert "Failed to queue ingestion" in simulation.ingestion_error
-
-
-def test_post_simulations_v13_reports_an_ingestion_a_worker_already_ran(
-    client_with_task_mock, tmp_path
-):
-    """If the tasks were published before the error and a worker has already
-    finished, the upload succeeded: a 503 would make the client upload twice."""
-    client = client_with_task_mock
-    simulation_data = generate_simulation_data(
-        alias="test-queued-after-all-v13", inputs=[generate_simulation_file(tmp_path)]
-    )
-
-    def worker_finishes_then_error():
-        simulation = client.application.db.list_simulations()[-1]
-        simulation.ingestion_status = IngestionStatus.COMPLETED
-        client.application.db.session.commit()
-        raise ConnectionError("result backend down")
-
-    with mock.patch("simdb.remote.apis.v1_3.simulations.chain") as chain:
-        chain.return_value.apply_async.side_effect = worker_finishes_then_error
-        simulation = _ingested(client, post_simulation_v13(client, simulation_data))
-
-    assert simulation.ingestion_error is None
+    report = simulation.meta_dict().get("validation_report")
+    if auto:
+        assert report["tests"] == {"total": 0, "passed": 0, "failed": 0}
+    else:
+        assert report is None

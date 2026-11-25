@@ -10,14 +10,13 @@ from typing import List
 from simdb.config import Config, ConfigError
 from simdb.database.models.simulation import Simulation
 from simdb.validation.file import find_file_validator
-from simdb.validation.report import FileReport, MetadataReport, ValidationReport
+from simdb.validation.report import (
+    VALIDATION_REPORT_KEY,
+    FileReport,
+    MetadataReport,
+    ValidationReport,
+)
 from simdb.validation.validator import ValidationError, Validator
-
-VALIDATION_REPORT_KEY = "validation_report"
-"""Metadata key under which the report of the last validation is stored.
-
-The value is the dictionary form of a :class:`ValidationReport`.
-"""
 
 
 def validate_metadata(simulation: Simulation, config: Config) -> None:

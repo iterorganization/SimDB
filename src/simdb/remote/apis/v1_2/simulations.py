@@ -59,7 +59,11 @@ from simdb.remote.models import (
     StatusPatchData,
     ValidationResult,
 )
-from simdb.validation import record_validation, validate_simulation
+from simdb.validation import (
+    VALIDATION_REPORT_KEY,
+    record_validation,
+    validate_simulation,
+)
 
 api = Namespace("simulations", path="/")
 
@@ -259,6 +263,10 @@ class SimulationList(Resource):
         uploaded_by = body.uploaded_by or user.email or user.name or "anonymous"
 
         simulation.set_meta("uploaded_by", uploaded_by)
+        # Only this server's own validation may report an outcome: a report
+        # uploaded with the metadata (forged, or carried over from another
+        # server) is discarded.
+        simulation.remove_meta(VALIDATION_REPORT_KEY)
 
         if body.add_watcher:
             simulation.watchers.append(

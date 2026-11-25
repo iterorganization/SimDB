@@ -5,15 +5,20 @@ from unittest import mock
 import numpy as np
 import pytest
 
+from simdb.cli.manifest import Manifest
+from simdb.config import Config
+from simdb.database.models import Simulation
 from simdb.imas.utils import SimDBUrl
-from simdb.validation import (
+from simdb.validation import VALIDATION_REPORT_KEY
+from simdb.validation.file import ids_validator
+from simdb.validation.file.ids_validator import IdsValidator
+from simdb.validation.report import (
     FileReport,
     IdsReport,
     RuleReport,
     ValidationCounts,
 )
-from simdb.validation.file import ids_validator
-from simdb.validation.file.ids_validator import IdsValidator
+from simdb.validation.validator import Validator
 
 URI = "imas:hdf5?path=/data/run"
 
@@ -124,3 +129,15 @@ def test_file_report_fails_the_file_for_a_failure_without_an_ids():
     assert report.passed is False
     assert report.error == "rule_x: IndexError: list index out of range"
     assert [(ids.name, ids.passed) for ids in report.ids] == [("pf_active", True)]
+
+
+def test_metadata_schemas_do_not_see_an_earlier_validation_report():
+    """Re-validating checks the metadata, not the report the server stored."""
+    config = Config()
+    simulation = Simulation(Manifest())
+    simulation.set_meta(VALIDATION_REPORT_KEY, {"passed": True})
+    validator = Validator({VALIDATION_REPORT_KEY: {"type": "string"}}, config)
+
+    validator.validate(simulation)
+
+    assert simulation.meta_dict()[VALIDATION_REPORT_KEY] == {"passed": True}

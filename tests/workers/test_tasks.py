@@ -11,7 +11,7 @@ from simdb.database.models import Simulation
 from simdb.enums import IngestionStatus
 from simdb.imas.utils import SimDBUrl
 from simdb.remote.models import FileData
-from simdb.validation import MetadataReport, ValidationReport
+from simdb.validation.report import MetadataReport, ValidationReport
 from simdb.workers import tasks as simdb_tasks
 from simdb.workers.tasks import (
     _checksum_matches,
@@ -262,26 +262,6 @@ def test_notify_watchers_noop_without_watchers():
     delay.assert_not_called()
 
 
-def test_copy_files_task_keeps_server_details_out_of_the_reason(task_environment):
-    """An error in the server's own setup is reported to the client by type
-    only; the details stay in the worker log."""
-    env = task_environment
-    source_file = env["partition_dir"] / "source.txt"
-    source_file.write_text("test content")
-    checksum = hash_file(source_file)
-    input_files = [_make_file_data("data:/source.txt", checksum=checksum)]
-    error = PermissionError(13, "Permission denied", "/srv/simdb/uploads/secret")
-
-    with mock.patch(
-        "simdb.workers.tasks._copy_files", side_effect=error
-    ), pytest.raises(PermissionError):
-        copy_files_task(env["simulation_uuid"], input_files, [])
-
-    (reason,), _ = env["simulation"].fail_ingestion.call_args
-    assert reason.startswith("PermissionError while copying the files")
-    assert "/srv/simdb" not in reason
-
-
 def test_validate_simulation_task_records_a_failed_validation(task_environment):
     """A failed validation is kept with the simulation without touching the
     ingestion, which has already completed, and the watchers are told."""
@@ -292,9 +272,7 @@ def test_validate_simulation_task_records_a_failed_validation(task_environment):
 
     with mock.patch(
         "simdb.workers.tasks.validate_simulation", return_value=report
-    ), mock.patch.object(simdb_tasks.send_email_task, "delay") as delay, mock.patch(
-        "simdb.workers.tasks.clear_api_cache_from_worker"
-    ) as clear:
+    ), mock.patch.object(simdb_tasks.send_email_task, "delay") as delay:
         validate_simulation_task(env["simulation_uuid"])
 
     assert env["simulation"].status == Simulation.Status.FAILED
@@ -302,8 +280,6 @@ def test_validate_simulation_task_records_a_failed_validation(task_environment):
     env["simulation"].set_meta.assert_called_once_with(
         "validation_report", report.to_dict()
     )
-    # The API may have cached the simulation before the outcome was recorded.
-    clear.assert_called_once_with(env["config"])
     subject, body, to_addresses = delay.call_args.args
     assert "failed validation" in subject
     assert "rule X failed" in body
@@ -315,20 +291,22 @@ def test_validate_simulation_task_records_a_validation_that_could_not_run(
     task_environment,
 ):
     """A validator that cannot run (not installed, misconfigured) is a failed
-    validation with the reason on the simulation, not only in the worker log.
-    The watchers are not emailed: it is the operator's problem, not theirs."""
+    validation, recorded on the simulation by error type only: every user can
+    read the report, so the details stay in the worker log. The watchers are
+    not emailed: it is the operator's problem, not theirs."""
     env = task_environment
     env["simulation"].watchers = [mock.MagicMock(email="watcher@example.com")]
+    error = PermissionError(13, "Permission denied", "/srv/simdb/schemas/secret")
 
     with mock.patch(
-        "simdb.workers.tasks.validate_simulation",
-        side_effect=RuntimeError("IMAS-validator not available"),
+        "simdb.workers.tasks.validate_simulation", side_effect=error
     ), mock.patch.object(simdb_tasks.send_email_task, "delay") as delay:
         validate_simulation_task(env["simulation_uuid"])
 
     assert env["simulation"].status == Simulation.Status.FAILED
     report = env["simulation"].set_meta.call_args.args[1]
-    assert report["error"] == "RuntimeError: IMAS-validator not available"
+    assert report["error"].startswith("PermissionError")
+    assert "/srv/simdb" not in report["error"]
     delay.assert_not_called()
     env["db"].close.assert_called_once()
 

@@ -118,8 +118,6 @@ Waiting for ingestion to complete... QUEUED -> COPYING -> COPIED -> COMPLETED
 Successfully pushed simulation UUID
 ```
 
-When the ingestion fails the server records why, and the command reports it.
-
 If the server is [configured to validate uploads](operate-server/configure-validation.md),
 it validates the simulation after the ingestion has completed, so the command
 does not wait for it. The validation runs the metadata schemas again and, when

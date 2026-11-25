@@ -21,22 +21,11 @@ from simdb.imas.utils import (
     imas_backend_for_directory,
     remote_substitution_enabled,
 )
-from simdb.remote.core.cache_backend import clear_api_cache_from_worker
 from simdb.remote.models import FileData, FileDataList
 from simdb.validation import ValidationReport, record_validation, validate_simulation
 from simdb.workers.celery import celery_app
 
 logger = logging.getLogger(__name__)
-
-
-class IngestionError(ValueError):
-    """A problem with the uploaded simulation that the client can act on.
-
-    Its message is stored with the simulation and returned to the client by
-    the status endpoint, so it must describe the upload and not the server.
-    Any other exception during the ingestion is reported to the client by
-    type only, with the details kept in the worker log.
-    """
 
 
 @celery_app.task
@@ -79,12 +68,7 @@ def _imas_path_to_uri(imas_path: Path) -> SimDBUrl:
     if imas_path.suffix == ".nc":
         return SimDBUrl.build(scheme="file", path=imas_path.as_posix())
 
-    try:
-        backend = imas_backend_for_directory(imas_path)
-    except ValueError as err:
-        # The uploaded output directory holds no recognisable IMAS data: that
-        # is about the upload, so the client may see the message.
-        raise IngestionError(str(err)) from err
+    backend = imas_backend_for_directory(imas_path)
 
     return SimDBUrl.build(
         scheme="imas", path=backend, query=f"path={imas_path.as_posix()}"
@@ -94,16 +78,16 @@ def _imas_path_to_uri(imas_path: Path) -> SimDBUrl:
 def _resolve_uri_to_path(uri: SimDBUrl, config: Config) -> Path:
     partition = uri.scheme
     if not partition:
-        raise IngestionError("Partition not given")
+        raise ValueError("Partition not given")
     partition_path_str = config.get_string_option(
         f"partition.{partition}", default=None
     )
     if not partition_path_str:
-        raise IngestionError(f"Partition '{partition}' not found in config")
+        raise ValueError(f"Partition '{partition}' not found in config")
     partition_path = Path(partition_path_str)
     path = uri.path
     if not path:
-        raise IngestionError("Path not given")
+        raise ValueError("Path not given")
     path = Path(path)
     path = path.relative_to(path.anchor)
     # Standard schemes (e.g. ``http``) parse the first path segment as the URL
@@ -112,7 +96,7 @@ def _resolve_uri_to_path(uri: SimDBUrl, config: Config) -> Path:
         path = Path(uri.host) / path
     target = (partition_path / path).resolve()
     if not target.is_relative_to(partition_path):
-        raise IngestionError("Access denied.")
+        raise ValueError("Access denied.")
     return target
 
 
@@ -246,23 +230,9 @@ def copy_files_task(
         simulation.outputs = outputs
         simulation.ingestion_status = IngestionStatus.COPIED
         database.session.commit()
-        clear_api_cache_from_worker(config)
-    except Exception as err:
-        if isinstance(err, IngestionError):
-            reason = str(err)
-        else:
-            # Paths, configuration and database errors are the operator's
-            # business: keep them out of the reason the client sees.
-            logger.exception(
-                "Copying the files of simulation %s failed", simulation_uuid.hex
-            )
-            reason = (
-                f"{type(err).__name__} while copying the files; "
-                "see the worker log for details"
-            )
-        simulation.fail_ingestion(reason)
+    except Exception:
+        simulation.ingestion_status = IngestionStatus.COPY_FAILED
         database.session.commit()
-        clear_api_cache_from_worker(config)
         label = _simulation_label(simulation)
         _notify_watchers(
             simulation,
@@ -300,16 +270,17 @@ def validate_simulation_task(simulation_uuid: UUID):
             report = validate_simulation(simulation, config)
         except Exception as err:
             # A validator that cannot run (not installed, misconfigured, a bad
-            # schema) is a failed validation too: record why, so the outcome
-            # is visible on the simulation and not only in this worker's log.
+            # schema) is a failed validation too, so the outcome is visible on
+            # the simulation. The report is readable by every user, so it names
+            # the error type only; the details are the operator's, in this log.
             logger.exception(
                 "Validation of simulation %s could not run", simulation_uuid.hex
             )
-            report = ValidationReport(error=f"{type(err).__name__}: {err}")
+            report = ValidationReport(
+                error=f"{type(err).__name__}; see the worker log for details"
+            )
         record_validation(simulation, report)
         database.session.commit()
-        # The API may have cached the simulation before the outcome was known.
-        clear_api_cache_from_worker(config)
 
         if report.error is not None:
             # The validator could not run: that is the operator's problem,
@@ -342,7 +313,6 @@ def complete_ingestion_task(simulation_uuid: UUID):
         simulation = database.get_simulation(simulation_uuid.hex)
         simulation.ingestion_status = IngestionStatus.COMPLETED
         database.session.commit()
-        clear_api_cache_from_worker(config)
 
         label = _simulation_label(simulation)
         _notify_watchers(
@@ -369,7 +339,6 @@ def fail_stale_ingestions_task() -> dict:
         failed = database.fail_stale_ingestions(timedelta(seconds=timeout))
         if failed:
             logger.warning("Marked %d stale ingestion(s) as failed", failed)
-            clear_api_cache_from_worker(config)
         return {"failed": failed}
     finally:
         database.close()

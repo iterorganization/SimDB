@@ -5,8 +5,8 @@ class IngestionStatus(str, Enum):
     QUEUED = "QUEUED"
     COPYING = "COPYING"
     COPIED = "COPIED"
-    # Retained for database migration compatibility; v1.3 runs validation
-    # decoupled after COMPLETED:
+    # No longer set: kept so simulations stored in these states still load.
+    # Validation now runs after COMPLETED and leaves the ingestion status alone.
     VALIDATING = "VALIDATING"
     VALIDATED = "VALIDATED"
     COMPLETED = "COMPLETED"

@@ -31,6 +31,7 @@ from simdb.remote.models import (
     SimulationPostResponse,
     SimulationStatusResponse,
 )
+from simdb.validation import VALIDATION_REPORT_KEY
 from simdb.workers.tasks import (
     cleanup_http_staging_task,
     complete_ingestion_task,
@@ -105,6 +106,10 @@ class SimulationList(SimulationListV12):
         uploaded_by = body.uploaded_by or user.email or user.name or "anonymous"
 
         simulation.set_meta("uploaded_by", uploaded_by)
+        # Only this server's own validation may report an outcome: a report
+        # uploaded with the metadata (forged, or carried over from another
+        # server) is discarded.
+        simulation.remove_meta(VALIDATION_REPORT_KEY)
 
         if body.add_watcher:
             simulation.watchers.append(
@@ -149,21 +154,14 @@ class SimulationList(SimulationListV12):
         try:
             _ = chain(*pipeline).apply_async()
         except Exception as err:
-            # The tasks may have been published before the error, in which
-            # case a worker can already have finished the ingestion. The
-            # insert above committed, so reading the status here reloads it
-            # from the database rather than the QUEUED value set earlier. An
-            # ingestion that ran is reported as such: a 503 would make the
-            # client retry and upload the simulation twice.
-            if not simulation.ingestion_status.is_terminal():
-                simulation.fail_ingestion(f"Failed to queue ingestion: {err}")
-                current_app.db.session.commit()
-                clear_cache()
-                raise ServerException(
-                    f"Failed to queue ingestion for simulation "
-                    f"{simulation.uuid.hex}: {err}",
-                    return_code=503,
-                ) from err
+            simulation.ingestion_status = IngestionStatus.COPY_FAILED
+            current_app.db.session.commit()
+            clear_cache()
+            raise ServerException(
+                f"Failed to queue ingestion for simulation {simulation.uuid.hex}: "
+                f"{err}",
+                return_code=503,
+            ) from err
 
         result = SimulationPostResponse(ingested=simulation.uuid)
 
@@ -181,11 +179,5 @@ class SimulationIngestionStatus(Resource):
         sim_id: str,
         user: User,
     ) -> SimulationStatusResponse:
-        """Report how far the ingestion of a simulation has progressed.
-
-        Includes the reason when the ingestion has failed.
-        """
         simulation = current_app.db.get_simulation(sim_id)
-        return SimulationStatusResponse(
-            status=simulation.ingestion_status, error=simulation.ingestion_error
-        )
+        return SimulationStatusResponse(status=simulation.ingestion_status)

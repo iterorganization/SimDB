@@ -292,13 +292,10 @@ def _prepare_simulation(
     return simulation
 
 
-def _wait_for_ingestion(
-    api: RemoteAPI, sim_id: str, timeout: float
-) -> Tuple[IngestionStatus, Optional[str]]:
+def _wait_for_ingestion(api: RemoteAPI, sim_id: str, timeout: float) -> IngestionStatus:
     """Poll the remote until the ingestion of SIM_ID reaches a terminal state.
 
-    Reports every status change and returns the terminal status with the
-    reason the remote gives for a failure, if any.
+    Reports every status change and returns the terminal status.
 
     :raise click.ClickException: if the remote cannot be reached, reports an
                                  unknown status, or TIMEOUT seconds pass before
@@ -313,10 +310,7 @@ def _wait_for_ingestion(
     deadline = time.monotonic() + timeout
     while True:
         try:
-            response = api.get_ingestion_status(sim_id)
-            # A body without a status (a proxy error page, a restarting
-            # remote) is as transient as a failed connection.
-            raw_status = response["status"]
+            raw_status = api.get_ingestion_status(sim_id)
         except RemoteError as err:
             # The remote rejected the request, so retrying will not help.
             click.echo()
@@ -366,7 +360,7 @@ def _wait_for_ingestion(
 
         if status.is_terminal():
             click.echo()
-            return status, response.get("error")
+            return status
 
         if time.monotonic() >= deadline:
             click.echo()
@@ -424,12 +418,11 @@ def simulation_push_local(
 
     api.push_local_simulation(simulation, add_watcher=add_watcher)
 
-    status, error = _wait_for_ingestion(api, simulation.uuid.hex, timeout)
+    status = _wait_for_ingestion(api, simulation.uuid.hex, timeout)
     if status is not IngestionStatus.COMPLETED:
-        message = f"Simulation ingestion failed with status: {status.value}"
-        if error:
-            message += f"\n{error}"
-        raise click.ClickException(message)
+        raise click.ClickException(
+            f"Simulation ingestion failed with status: {status.value}"
+        )
 
     click.echo(f"Successfully pushed simulation {simulation.uuid}")
 

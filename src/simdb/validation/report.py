@@ -9,6 +9,14 @@ and for emails (see :attr:`ValidationReport.text`).
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+VALIDATION_REPORT_KEY = "validation_report"
+"""Metadata key under which the report of the last validation is stored.
+
+The value is the dictionary form of a :class:`ValidationReport`. Only the
+server writes it: an uploaded value is discarded, and the metadata schemas do
+not see it.
+"""
+
 NODES_SHOWN = 5
 """How many affected nodes a failed rule keeps as examples."""
 

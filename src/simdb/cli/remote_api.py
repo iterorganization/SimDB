@@ -1394,8 +1394,7 @@ class RemoteAPI:
         last_status = None
         while True:
             try:
-                response = self.get_ingestion_status(simulation.uuid.hex)
-                status = IngestionStatus(response["status"])
+                status = self.get_ingestion_status(simulation.uuid.hex)
             except Exception as err:
                 raise APIError(f"Failed to check ingestion status: {err}") from err
 
@@ -1414,11 +1413,7 @@ class RemoteAPI:
         if status == IngestionStatus.COMPLETED:
             return
         else:
-            error = response.get("error")
-            message = f"Simulation ingestion failed with status: {status.value}"
-            if error:
-                message += f"\n{error}"
-            raise APIError(message)
+            raise APIError(f"Simulation ingestion failed with status: {status.value}")
 
     @versioned_method("v1.3")
     @try_request
