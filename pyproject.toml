@@ -84,7 +84,8 @@ imas-validator = [
     "imas-validator @ git+https://github.com/iterorganization/imas-validator.git@0b8a55d563962555b645ea026d1f1bf28c8f89eb",
 ]
 build-docs = [
-    "sphinx>=4.5",
+    # sphinx-immaterial search breaks on Sphinx 9 (jbms/sphinx-immaterial#485).
+    "sphinx>=4.5,<9",
     "sphinx-immaterial>=0.11.14",
     "sphinx-autodoc-typehints>=1.12.0",
     "myst-parser>=0.18.0",
@@ -104,7 +105,7 @@ simdb_worker = "simdb.workers.cli:worker"
 simdb_beat = "simdb.workers.cli:beat"
 
 [project.urls]
-Homepage = "https://simdb.iter.org/dashboard/"
+Homepage = "https://simdb.iter.org/"
 Documentation = "https://simdb.readthedocs.io/en/latest/"
 Repository = "https://github.com/iterorganization/SimDB"
 
