@@ -32,7 +32,9 @@ Either way the outcome is stored with the simulation: its status becomes
 every check, with the number of tests that passed and failed per file, IDS and
 rule (see [the validation report](../../explanation/validation.md#the-validation-report)).
 It can be read back later with `simdb remote REMOTE info SIM_ID` or from the
-simulation's metadata in the API.
+simulation's metadata in the API. With a shared response [cache](../../reference/server-configuration.md#cache)
+configured, a result recorded by the worker may only show once the cached
+response for the simulation expires.
 
 ## Require metadata
 
@@ -69,8 +71,8 @@ The rule filters select the rules to run. `rule_filter_ids` keeps only the
 rules written for the given IDS, and a rule must match every listed value, so
 `rule_filter_ids = core_profiles,equilibrium` runs only rules that cover both
 IDSs. Generic rules that apply to every IDS are not selected by an IDS filter.
-A filter that matches no rule makes the validation pass with zero tests, which
-the stored report shows as `Number of tests carried out : 0`.
+A filter that matches no rule makes the validation pass with zero tests: the
+stored report has `"tests": {"total": 0, ...}`.
 
 Validating a large dataset takes minutes: the validator loads every IDS and
 evaluates the rules on each time slice.

@@ -116,9 +116,12 @@ and `tests` (`total`, `passed`, `failed`):
   validation could not run at all: for example the file validator is not
   installed on the worker or the configuration names an unknown one. It names
   the type of error only, since every user can read the report; the details
-  are in the worker log. The simulation is marked failed in that case too, but
-  its watchers are not emailed, since this is a problem for the operator
-  rather than for them.
+  are in the worker log. This applies to the background validation of a v1.3
+  upload: the simulation is marked failed in that case too, but its watchers
+  are not emailed, since this is a problem for the operator rather than for
+  them. A v1.2 upload or a call to the `validate` endpoint is validated
+  inside the request instead, so the client gets a server error and nothing
+  is stored.
 - `metadata.error` holds the schema violations when the metadata check failed.
 - A file the validator could not open at all has `error` set and no `ids`.
 - A rule is evaluated once per node or time slice it covers, so it has test
@@ -127,6 +130,7 @@ and `tests` (`total`, `passed`, `failed`):
   affect and `sample_nodes` a few of them.
 - Rules that did not run, because a rule filter excluded them, are not listed.
 
-`simdb remote info` prints the report as nested metadata, and the email sent
-to watchers on a failure renders it as text.
+The report is part of the simulation's metadata, so the API returns it with
+the rest; `simdb remote info` prints it as a single value. When a background
+validation fails, the email sent to watchers contains the report as text.
 

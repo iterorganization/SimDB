@@ -127,8 +127,9 @@ The outcome is stored with the simulation: its status becomes `passed` or
 `failed`, and the `validation_report` metadata lists every check with its
 result and how many tests passed (see
 [the validation report](../explanation/validation.md#the-validation-report)).
-Read them with `simdb remote REMOTE info SIM_ID`. Watchers of the simulation
-are emailed when validation fails.
+Read them with `simdb remote REMOTE info SIM_ID`; if the server caches
+responses, the outcome may only show once the cached response expires.
+Watchers of the simulation are emailed when validation fails.
 
 ### Configure partitions
 
