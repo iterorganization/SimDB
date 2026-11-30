@@ -105,7 +105,7 @@ that the server can resolve (see
 
 | Option | Description |
 | --- | --- |
-| `progress` | How `simdb sim push` and `simdb sim pull` show file transfers. `compact` (default): one line for the current file, overwritten for each file. `list`: one line per file, kept once the file is done. In both styles an overall bar is shown below the file line(s) (total size and speed for push, number of files for pull, whose sizes are not known in advance), and the right-most column is the elapsed time. |
+| `progress` | How `simdb sim push` and `simdb sim pull` show file transfers. `compact` (default): one line for the current file, overwritten for each file. `list`: one line per file, kept once the file is done. In both styles an overall bar is shown below the file line(s) (total size and speed for push, number of files for pull, whose sizes are not known in advance), and the right-most column is the elapsed time. `simdb config set` rejects any other value; an invalid value set in the file or with `SIMDB_CLI_PROGRESS` falls back to `compact` with a warning. |
 
 For example, to keep one line per transferred file:
 

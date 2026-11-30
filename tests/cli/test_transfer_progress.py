@@ -10,6 +10,7 @@ from simdb.cli.transfer_progress import (
     NAME_MAX_WIDTH,
     ProgressStyle,
     TransferProgress,
+    parse_progress_style,
     progress_style_from_config,
 )
 
@@ -49,7 +50,29 @@ def test_progress_style_from_config(value, expected):
 
 def test_progress_style_invalid_falls_back_to_compact(capsys):
     assert progress_style_from_config(_Config("fancy")) is ProgressStyle.COMPACT
-    assert "fancy" in capsys.readouterr().err
+    err = capsys.readouterr().err
+    assert "fancy" in err
+    assert "compact, list" in err
+
+
+@pytest.mark.parametrize(
+    "value, expected",
+    [("compact", ProgressStyle.COMPACT), (" List ", ProgressStyle.LIST)],
+)
+def test_parse_progress_style(value, expected):
+    assert parse_progress_style(value) is expected
+
+
+def test_parse_progress_style_suggests_close_value():
+    with pytest.raises(ValueError, match="compact, list") as err:
+        parse_progress_style("lst")
+    assert "did you mean 'list'?" in str(err.value)
+
+
+def test_parse_progress_style_no_suggestion_for_unrelated_value():
+    with pytest.raises(ValueError, match="compact, list") as err:
+        parse_progress_style("fancy")
+    assert "did you mean" not in str(err.value)
 
 
 def test_name_width_is_longest_name_capped():

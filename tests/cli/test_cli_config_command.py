@@ -44,6 +44,27 @@ def test_set_stores_the_option_and_saves(invoke):
     assert save.called
 
 
+def test_set_rejects_an_invalid_progress_style(invoke):
+    with mock.patch("simdb.config.config.Config.save") as save:
+        result = invoke("config", "set", "cli.progress", "lst")
+
+    assert result.exit_code != 0
+    assert "compact, list" in result.output
+    assert "did you mean 'list'?" in result.output
+    assert not save.called
+
+
+def test_set_stores_the_normalised_progress_style(invoke):
+    with mock.patch("simdb.config.config.Config.save") as save, mock.patch(
+        "simdb.config.config.Config.set_option"
+    ) as set_option:
+        result = invoke("config", "set", "cli.progress", "LIST")
+
+    assert result.exit_code == 0
+    assert set_option.call_args.args == ("cli.progress", "list")
+    assert save.called
+
+
 def test_delete_removes_the_option_and_saves(invoke):
     with mock.patch("simdb.config.config.Config.save") as save, mock.patch(
         "simdb.config.config.Config.delete_option"

@@ -15,6 +15,7 @@ Two styles are available, selected with the ``cli.progress`` config option:
 * ``list``: one row per file, kept on screen once the file is done.
 """
 
+import difflib
 import sys
 from enum import Enum
 from typing import TYPE_CHECKING, Optional, Sequence
@@ -53,6 +54,27 @@ class ProgressStyle(str, Enum):
     """One row per file, kept once done, with the overall row below."""
 
 
+def parse_progress_style(value: object) -> ProgressStyle:
+    """Return the progress style named by ``value`` (case and spaces ignored).
+
+    Raise :class:`ValueError` with a message listing the valid values, and
+    suggesting the closest one when ``value`` looks like a typo.
+    """
+    text = str(value).strip().lower()
+    try:
+        return ProgressStyle(text)
+    except ValueError:
+        choices = [s.value for s in ProgressStyle]
+        message = (
+            f"invalid value '{value}' for option {PROGRESS_OPTION}, "
+            f"expected one of: {', '.join(choices)}"
+        )
+        close = difflib.get_close_matches(text, choices, n=1)
+        if close:
+            message += f" (did you mean '{close[0]}'?)"
+        raise ValueError(message) from None
+
+
 def progress_style_from_config(config: "Config") -> ProgressStyle:
     """Return the progress style set by the ``cli.progress`` option.
 
@@ -60,13 +82,10 @@ def progress_style_from_config(config: "Config") -> ProgressStyle:
     """
     value = config.get_option(PROGRESS_OPTION, default=ProgressStyle.COMPACT.value)
     try:
-        return ProgressStyle(str(value).strip().lower())
-    except ValueError:
-        choices = ", ".join(s.value for s in ProgressStyle)
+        return parse_progress_style(value)
+    except ValueError as err:
         print(
-            f"Warning: invalid value '{value}' for option {PROGRESS_OPTION} "
-            f"(expected one of: {choices}), using "
-            f"'{ProgressStyle.COMPACT.value}'.",
+            f"Warning: {err}, using '{ProgressStyle.COMPACT.value}'.",
             file=sys.stderr,
         )
         return ProgressStyle.COMPACT
