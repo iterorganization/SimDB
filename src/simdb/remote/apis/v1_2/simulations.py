@@ -60,7 +60,7 @@ from simdb.remote.models import (
     ValidationResult,
 )
 from simdb.validation import (
-    VALIDATION_REPORT_KEY,
+    discard_validation_report,
     record_validation,
     validate_simulation,
 )
@@ -121,13 +121,12 @@ def _record_upload(
     """Stamp SIMULATION with when and by whom it was uploaded.
 
     Also adds the uploader as a watcher if asked, and discards any validation
-    report in the uploaded metadata: only this server's own validation may
-    report an outcome, not one forged or carried over from another server.
+    report in the uploaded metadata (see ``discard_validation_report``).
     """
     simulation.datetime = datetime.datetime.now()
     uploaded_by = body.uploaded_by or user.email or user.name or "anonymous"
     simulation.set_meta("uploaded_by", uploaded_by)
-    simulation.remove_meta(VALIDATION_REPORT_KEY)
+    discard_validation_report(simulation)
 
     if body.add_watcher:
         simulation.watchers.append(

@@ -9,6 +9,7 @@ from typing import List
 
 from simdb.config import Config, ConfigError
 from simdb.database.models.simulation import Simulation
+from simdb.database.models.utils import FLATTEN_DICT_DELIM
 from simdb.validation.file import find_file_validator
 from simdb.validation.report import (
     VALIDATION_REPORT_KEY,
@@ -77,6 +78,20 @@ def validate_simulation(simulation: Simulation, config: Config) -> ValidationRep
     return ValidationReport(metadata=metadata, files=validate_files(simulation, config))
 
 
+def discard_validation_report(simulation: Simulation) -> None:
+    """Remove any validation report from the metadata of SIMULATION.
+
+    Only this server's own validation may report an outcome, so a report that
+    came with uploaded metadata (forged, or carried over from another server)
+    is dropped, whether it was sent as one value or as flattened keys such as
+    ``validation_report.passed``.
+    """
+    prefix = VALIDATION_REPORT_KEY + FLATTEN_DICT_DELIM
+    for meta in simulation.meta:
+        if meta.element == VALIDATION_REPORT_KEY or meta.element.startswith(prefix):
+            simulation.remove_meta(meta.element)
+
+
 def record_validation(simulation: Simulation, report: ValidationReport) -> None:
     """Store the outcome of a validation on SIMULATION.
 
@@ -87,4 +102,5 @@ def record_validation(simulation: Simulation, report: ValidationReport) -> None:
     simulation.status = (
         Simulation.Status.PASSED if report.passed else Simulation.Status.FAILED
     )
+    discard_validation_report(simulation)
     simulation.set_meta(VALIDATION_REPORT_KEY, report.to_dict())

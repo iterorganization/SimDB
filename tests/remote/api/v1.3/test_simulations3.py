@@ -329,18 +329,30 @@ def test_validate_endpoint_reports_a_misconfigured_file_validator(
 
 
 @pytest.mark.parametrize("auto", [True, False], ids=["auto-validate", "no-validate"])
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        [{"element": "validation_report", "value": {"passed": True}}],
+        [
+            {"element": "validation_report.passed", "value": True},
+            {"element": "validation_report.written_by_client", "value": True},
+        ],
+    ],
+    ids=["nested", "flattened"],
+)
 def test_post_simulations_v13_discards_an_uploaded_validation_report(
-    client_with_task_mock, auto_validate, tmp_path, auto
+    client_with_task_mock, auto_validate, tmp_path, auto, metadata
 ):
     """A client cannot supply the validation outcome: a report in the uploaded
-    metadata is dropped, whether or not the server validates the upload."""
+    metadata is dropped, whether sent as one value or as flattened keys and
+    whether or not the server validates the upload."""
     client = client_with_task_mock
     if auto:
         auto_validate({})
     simulation_data = generate_simulation_data(
         alias="test-forged-report-v13",
         inputs=[generate_simulation_file(tmp_path)],
-        metadata=[{"element": "validation_report", "value": {"passed": True}}],
+        metadata=metadata,
     )
 
     simulation = _ingested(client, post_simulation_v13(client, simulation_data))
@@ -348,5 +360,6 @@ def test_post_simulations_v13_discards_an_uploaded_validation_report(
     report = simulation.meta_dict().get("validation_report")
     if auto:
         assert report["tests"] == {"total": 0, "passed": 0, "failed": 0}
+        assert "written_by_client" not in report
     else:
         assert report is None

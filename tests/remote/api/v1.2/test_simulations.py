@@ -252,12 +252,21 @@ def test_post_simulations_uploaded_by(client):
     assert result.metadata.as_dict()["uploaded_by"] == "test-user"
 
 
-def test_post_simulations_discards_an_uploaded_validation_report(client):
+@pytest.mark.parametrize(
+    "metadata",
+    [
+        [{"element": "validation_report", "value": {"passed": True}}],
+        [
+            {"element": "validation_report.passed", "value": True},
+            {"element": "validation_report.written_by_client", "value": True},
+        ],
+    ],
+    ids=["nested", "flattened"],
+)
+def test_post_simulations_discards_an_uploaded_validation_report(client, metadata):
     """A client cannot supply the validation outcome: a report in the uploaded
-    metadata is dropped."""
-    simulation_data = generate_simulation_data(
-        metadata=[{"element": "validation_report", "value": {"passed": True}}],
-    )
+    metadata is dropped, whether sent as one value or as flattened keys."""
+    simulation_data = generate_simulation_data(metadata=metadata)
 
     rv = post_simulation(client, simulation_data)
     assert rv.status_code == 200
@@ -266,7 +275,11 @@ def test_post_simulations_discards_an_uploaded_validation_report(client):
         f"/v1.2/simulation/{simulation_data.simulation.uuid.hex}", headers=HEADERS
     )
     result = SimulationDataResponse.model_validate(rv_get.json)
-    assert "validation_report" not in result.metadata.as_dict()
+    assert not [
+        key
+        for key in result.metadata.as_dict()
+        if key.split(".")[0] == "validation_report"
+    ]
 
 
 def test_get_simulations_basic(client):
