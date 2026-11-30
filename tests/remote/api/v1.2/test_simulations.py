@@ -252,6 +252,23 @@ def test_post_simulations_uploaded_by(client):
     assert result.metadata.as_dict()["uploaded_by"] == "test-user"
 
 
+def test_post_simulations_discards_an_uploaded_validation_report(client):
+    """A client cannot supply the validation outcome: a report in the uploaded
+    metadata is dropped."""
+    simulation_data = generate_simulation_data(
+        metadata=[{"element": "validation_report", "value": {"passed": True}}],
+    )
+
+    rv = post_simulation(client, simulation_data)
+    assert rv.status_code == 200
+
+    rv_get = client.get(
+        f"/v1.2/simulation/{simulation_data.simulation.uuid.hex}", headers=HEADERS
+    )
+    result = SimulationDataResponse.model_validate(rv_get.json)
+    assert "validation_report" not in result.metadata.as_dict()
+
+
 def test_get_simulations_basic(client):
     """Test basic GET request to /v1.2/simulations endpoint."""
     rv = client.get("/v1.2/simulations", headers=HEADERS)

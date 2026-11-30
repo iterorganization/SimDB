@@ -115,6 +115,28 @@ def _validate(simulation, user) -> ValidationResult:
     )
 
 
+def _record_upload(
+    simulation: models_sim.Simulation, body: SimulationPostData, user: User
+) -> None:
+    """Stamp SIMULATION with when and by whom it was uploaded.
+
+    Also adds the uploader as a watcher if asked, and discards any validation
+    report in the uploaded metadata: only this server's own validation may
+    report an outcome, not one forged or carried over from another server.
+    """
+    simulation.datetime = datetime.datetime.now()
+    uploaded_by = body.uploaded_by or user.email or user.name or "anonymous"
+    simulation.set_meta("uploaded_by", uploaded_by)
+    simulation.remove_meta(VALIDATION_REPORT_KEY)
+
+    if body.add_watcher:
+        simulation.watchers.append(
+            models_watcher.Watcher(
+                user.name, user.email, models_watcher.Notification.ALL
+            )
+        )
+
+
 def _set_alias(alias: str):
     character = None
     if alias.endswith("-"):
@@ -256,24 +278,7 @@ class SimulationList(Resource):
         be requested; aliases ending in ``-`` or ``#`` are auto-numbered.
         """
         simulation = models_sim.Simulation.from_data_model(body.simulation)
-
-        # Simulation Upload (Push) Date
-        simulation.datetime = datetime.datetime.now()
-
-        uploaded_by = body.uploaded_by or user.email or user.name or "anonymous"
-
-        simulation.set_meta("uploaded_by", uploaded_by)
-        # Only this server's own validation may report an outcome: a report
-        # uploaded with the metadata (forged, or carried over from another
-        # server) is discarded.
-        simulation.remove_meta(VALIDATION_REPORT_KEY)
-
-        if body.add_watcher:
-            simulation.watchers.append(
-                models_watcher.Watcher(
-                    user.name, user.email, models_watcher.Notification.ALL
-                )
-            )
+        _record_upload(simulation, body, user)
 
         alias = body.simulation.alias
         if alias is not None:

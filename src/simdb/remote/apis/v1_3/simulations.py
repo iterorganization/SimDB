@@ -1,4 +1,3 @@
-import datetime
 from typing import Annotated, Optional
 
 from celery import chain
@@ -6,7 +5,6 @@ from flask_restx import Namespace, Resource
 
 from simdb.database.models import metadata as models_meta
 from simdb.database.models import simulation as models_sim
-from simdb.database.models import watcher as models_watcher
 from simdb.enums import IngestionStatus
 from simdb.imas.utils import SimDBUrl
 from simdb.remote.apis.v1_2.simulations import (
@@ -15,6 +13,7 @@ from simdb.remote.apis.v1_2.simulations import (
     SimulationPackage,
     SimulationTrace,
     ValidateSimulation,
+    _record_upload,
 )
 from simdb.remote.apis.v1_2.simulations import SimulationList as SimulationListV12
 from simdb.remote.core.auth import User, requires_auth
@@ -31,7 +30,6 @@ from simdb.remote.models import (
     SimulationPostResponse,
     SimulationStatusResponse,
 )
-from simdb.validation import VALIDATION_REPORT_KEY
 from simdb.workers.tasks import (
     cleanup_http_staging_task,
     complete_ingestion_task,
@@ -99,24 +97,7 @@ class SimulationList(SimulationListV12):
         simulation_data.simulation.outputs = FileDataList()
         simulation_data.simulation.inputs = FileDataList()
         simulation = models_sim.Simulation.from_data_model(simulation_data.simulation)
-
-        # Simulation Upload (Push) Date
-        simulation.datetime = datetime.datetime.now()
-
-        uploaded_by = body.uploaded_by or user.email or user.name or "anonymous"
-
-        simulation.set_meta("uploaded_by", uploaded_by)
-        # Only this server's own validation may report an outcome: a report
-        # uploaded with the metadata (forged, or carried over from another
-        # server) is discarded.
-        simulation.remove_meta(VALIDATION_REPORT_KEY)
-
-        if body.add_watcher:
-            simulation.watchers.append(
-                models_watcher.Watcher(
-                    user.name, user.email, models_watcher.Notification.ALL
-                )
-            )
+        _record_upload(simulation, body, user)
 
         _set_alias(simulation, body.simulation.alias)
 

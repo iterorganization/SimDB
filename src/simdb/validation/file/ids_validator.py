@@ -16,6 +16,14 @@ except ImportError:
     imas_validator_available = False
 
 
+def _require_imas_validator() -> None:
+    """:raise RuntimeError: if the optional IMAS-Validator is not installed"""
+    if not imas_validator_available:
+        raise RuntimeError(
+            "IMAS-validator not available, please install this optional dependency"
+        )
+
+
 def _split_list(value) -> List[str]:
     """Split a comma-separated option into its non-empty, stripped entries.
 
@@ -97,10 +105,7 @@ def _file_report(uri: str, validation_result) -> FileReport:
 
 class IdsValidator(FileValidatorBase):
     def configure(self, arguments: dict):
-        if not imas_validator_available:
-            raise RuntimeError(
-                "IMAS-validator not available, please install this optional dependency"
-            )
+        _require_imas_validator()
         # needs to be able to configure from both the [file_validation] server
         # configuration section and the dictionary returned from options()
         list_of_rulesets = _split_list(arguments.get("rulesets", ""))
@@ -134,10 +139,7 @@ class IdsValidator(FileValidatorBase):
         }
 
     def validate_uri(self, uri: SimDBUrl, validate_options) -> Optional[FileReport]:
-        if not imas_validator_available:
-            raise RuntimeError(
-                "IMAS-validator not available, please install this optional dependency"
-            )
+        _require_imas_validator()
         if uri.scheme != "imas":
             # Skip non IMAS data
             return None
