@@ -268,6 +268,7 @@ class TestRangeWithScalarComparators:
             ("low", {"min": 1.0, "max": 3.0}),
             ("mid", {"min": 4.0, "max": 6.0}),
             ("high", {"min": 7.0, "max": 9.0}),
+            ("flat", {"min": 4.0, "max": 4.0}),
             ("scalar", 5.0),
             ("text", "five"),
             ("other_object", {"name": "x"}),
@@ -283,28 +284,42 @@ class TestRangeWithScalarComparators:
         "value, query_type, expected",
         [
             # The whole range must satisfy gt/ge/lt/le.
-            ("3.5", QueryType.GT, {"mid", "high", "scalar"}),
+            ("3.5", QueryType.GT, {"mid", "high", "flat", "scalar"}),
             ("4", QueryType.GT, {"high", "scalar"}),
-            ("4", QueryType.GE, {"mid", "high", "scalar"}),
-            ("6.5", QueryType.LT, {"low", "mid", "scalar"}),
-            ("6", QueryType.LT, {"low", "scalar"}),
-            ("6", QueryType.LE, {"low", "mid", "scalar"}),
-            # eq matches ranges containing the value, including the bounds.
-            ("5", QueryType.EQ, {"mid"}),
-            ("4", QueryType.EQ, {"mid"}),
-            ("9", QueryType.EQ, {"high"}),
-            ("3.5", QueryType.EQ, set()),
-            # ne matches ranges not containing it, and differing other values.
-            ("5", QueryType.NE, {"low", "high", "scalar", "text", "other_object"}),
-            # in/ni behave like eq/ne on a range.
+            ("4", QueryType.GE, {"mid", "high", "flat", "scalar"}),
+            ("6.5", QueryType.LT, {"low", "mid", "flat", "scalar"}),
+            ("6", QueryType.LT, {"low", "flat", "scalar"}),
+            ("6", QueryType.LE, {"low", "mid", "flat", "scalar"}),
+            # eq: every value in the range equals VALUE (same as ge + le).
+            ("4", QueryType.EQ, {"flat"}),
+            ("4.0", QueryType.EQ, {"flat"}),
+            ("5.0", QueryType.EQ, {"scalar"}),
+            ("9", QueryType.EQ, set()),
+            # ne is the opposite of eq: some value in the range differs from VALUE.
+            # A scalar is compared as text, and "5.0" differs from "5".
+            (
+                "5",
+                QueryType.NE,
+                {"low", "mid", "high", "flat", "scalar", "text", "other_object"},
+            ),
+            (
+                "4",
+                QueryType.NE,
+                {"low", "mid", "high", "scalar", "text", "other_object"},
+            ),
+            # in: VALUE lies within the range, bounds included.
             # A scalar keeps the substring match: "5.0" contains "5".
             ("5", QueryType.IN, {"mid", "scalar"}),
-            ("3.5", QueryType.IN, set()),
-            ("5", QueryType.NI, {"low", "high", "text", "other_object"}),
+            ("4", QueryType.IN, {"mid", "flat"}),
+            ("5", QueryType.NI, {"low", "high", "flat", "text", "other_object"}),
             # Non-numeric values are still compared as strings.
             ("fiv", QueryType.IN, {"text"}),
             ("five", QueryType.EQ, {"text"}),
-            ("five", QueryType.NE, {"low", "mid", "high", "scalar", "other_object"}),
+            (
+                "five",
+                QueryType.NE,
+                {"low", "mid", "high", "flat", "scalar", "other_object"},
+            ),
         ],
     )
     def test_range_comparison(self, db, sims, value, query_type, expected):
@@ -313,6 +328,38 @@ class TestRangeWithScalarComparators:
     def test_any_comparators_unchanged(self, db, sims):
         assert self.aliases(db, "8", QueryType.AGT) == {"high"}
         assert self.aliases(db, "2", QueryType.ALT) == {"low"}
+
+
+class TestStringCaseInsensitive:
+    """eq/ne/in/ni on string metadata ignore case, like alias queries."""
+
+    @pytest.fixture
+    def sims(self, db):
+        for alias, machine in [("upper", "ITER"), ("lower", "iter"), ("other", "JET")]:
+            db.insert_simulation(
+                create_simulation(alias=alias, metadata={"machine": machine})
+            )
+        db.session.commit()
+
+    def aliases(self, db, value, query_type):
+        return {r.alias for r in db.query_meta([("machine", value, query_type)])}
+
+    @pytest.mark.parametrize(
+        "value, query_type, expected",
+        [
+            ("iter", QueryType.EQ, {"upper", "lower"}),
+            ("ITER", QueryType.EQ, {"upper", "lower"}),
+            ("iTeR", QueryType.EQ, {"upper", "lower"}),
+            ("Iter", QueryType.NE, {"other"}),
+            ("jet", QueryType.EQ, {"other"}),
+            ("JET", QueryType.NE, {"upper", "lower"}),
+            # in/ni were already case-insensitive; eq/ne now match them.
+            ("ITE", QueryType.IN, {"upper", "lower"}),
+            ("ite", QueryType.NI, {"other"}),
+        ],
+    )
+    def test_case_insensitive(self, db, sims, value, query_type, expected):
+        assert self.aliases(db, value, query_type) == expected
 
 
 class TestListSimulationData:

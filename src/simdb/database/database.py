@@ -614,12 +614,12 @@ class Database:
         # On a {min, max} range: eq/in = inside, ne/ni = outside, gt/lt = whole range.
         if query_type == QueryType.EQ:
             return _scalar_or_range(
-                _string_cmp(lambda a, b: a == b),
+                _string_cmp(lambda a, b: func.lower(a) == b.lower()),
                 # Every value in the range equals VALUE: same as ge + le.
                 _range_cmp(lambda lo, hi: sql_and(lo >= cmp_float, hi <= cmp_float)),
             )
         elif query_type == QueryType.NE:
-            scalar_ne = _string_cmp(lambda a, b: a != b)
+            scalar_ne = _string_cmp(lambda a, b: func.lower(a) != b.lower())
             range_ne = _range_cmp(
                 # Opposite of eq: some value in the range differs from VALUE.
                 lambda lo, hi: sql_or(lo < cmp_float, hi > cmp_float),

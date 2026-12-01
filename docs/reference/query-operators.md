@@ -16,7 +16,8 @@ NAME=[modifier:]VALUE
 - `NAME` is the metadata field to match. Nested fields use dotted names, for
   example `code.name`.
 - `modifier` is one of the operators below. If omitted, equality (`eq`) is used.
-- String comparisons are case-insensitive.
+- String comparisons with `eq`, `ne`, `in` and `ni` are case-insensitive:
+  `machine=iter`, `machine=ITER` and `machine=in:Iter` all match `ITER`.
 - Passing several constraints matches simulations that satisfy **all** of them
   (logical AND).
 
@@ -32,10 +33,10 @@ These operators are available for both local and remote queries:
 
 | Modifier | Meaning |
 | --- | --- |
-| `eq` | Equal to `VALUE` (the default when no modifier is given). |
-| `ne` | Not equal to `VALUE`. |
-| `in` | Field contains `VALUE` (substring match). |
-| `ni` | Field does not contain `VALUE`. |
+| `eq` | Equal to `VALUE`, ignoring case (the default when no modifier is given). |
+| `ne` | Not equal to `VALUE`, ignoring case. |
+| `in` | Field contains `VALUE` (substring match), ignoring case. |
+| `ni` | Field does not contain `VALUE`, ignoring case. |
 | `gt` | Greater than `VALUE`. |
 | `ge` | Greater than or equal to `VALUE`. |
 | `lt` | Less than `VALUE`. |
