@@ -307,16 +307,11 @@ class TestRangeWithScalarComparators:
                 QueryType.NE,
                 {"low", "mid", "high", "scalar", "text", "other_object"},
             ),
-            # in: min <= VALUE <= max, numerically; a scalar must equal VALUE.
-            ("5", QueryType.IN, {"mid", "scalar"}),
-            ("5.00", QueryType.IN, {"mid", "scalar"}),
-            ("4", QueryType.IN, {"mid", "flat"}),
-            ("5", QueryType.NI, {"low", "high", "flat", "text", "other_object"}),
-            (
-                "fiv",
-                QueryType.NI,
-                {"low", "mid", "high", "flat", "scalar", "other_object"},
-            ),
+            # in/ni: substring match on text only; numbers and ranges never match.
+            ("5", QueryType.IN, set()),
+            ("e", QueryType.IN, {"text", "other_object"}),
+            ("5", QueryType.NI, {"text", "other_object"}),
+            ("fiv", QueryType.NI, {"other_object"}),
             # agt/age/alt/ale: any value satisfies it, single numbers included.
             ("8", QueryType.AGT, {"high"}),
             ("4.5", QueryType.AGT, {"mid", "high", "scalar"}),

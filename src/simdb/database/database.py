@@ -25,7 +25,6 @@ from sqlalchemy import (
     false,
     func,
     text,
-    true,
 )
 from sqlalchemy import and_ as sql_and
 from sqlalchemy import cast as sql_cast
@@ -651,32 +650,13 @@ class Database:
             )
             return scalar_ne if range_ne is None else range_ne
         elif query_type in (QueryType.IN, QueryType.NI):
-            # Numbers/ranges: min <= VALUE <= max (no substring); text: substring.
-            negate = query_type == QueryType.NI
-            if negate:
+            # Substring match on text only; numbers and ranges never match.
+            if query_type == QueryType.NI:
                 text_cmp = _string_cmp(lambda a, b: a.notilike(f"%{b}%"))
             else:
                 text_cmp = _string_cmp(lambda a, b: a.ilike(f"%{b}%"))
-            if cmp_float is None:
-                return case(
-                    (sql_or(_is_range(), _is_number()), true() if negate else false()),
-                    else_=text_cmp,
-                )
-            if negate:
-                range_match = sql_or(
-                    sql_cast(json_min, Float) > cmp_float,
-                    sql_cast(json_max, Float) < cmp_float,
-                )
-                number_match = sql_cast(json_access, Float) != cmp_float
-            else:
-                range_match = sql_and(
-                    sql_cast(json_min, Float) <= cmp_float,
-                    sql_cast(json_max, Float) >= cmp_float,
-                )
-                number_match = sql_cast(json_access, Float) == cmp_float
             return case(
-                (_is_range(), range_match),
-                (_is_number(), number_match),
+                (sql_or(_is_range(), _is_number()), false()),
                 else_=text_cmp,
             )
         elif query_type == QueryType.GT:
