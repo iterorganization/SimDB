@@ -35,8 +35,8 @@ These operators are available for both local and remote queries:
 | --- | --- |
 | `eq` | Equal to `VALUE`, ignoring case (the default when no modifier is given). |
 | `ne` | Not equal to `VALUE`, ignoring case. |
-| `in` | Field contains `VALUE` (substring match), ignoring case. |
-| `ni` | Field does not contain `VALUE`, ignoring case. |
+| `in` | Text: contains `VALUE` (substring match), ignoring case. Number or range: `VALUE` lies within it (see below), never a substring match. |
+| `ni` | The opposite of `in`. |
 | `gt` | Greater than `VALUE`. |
 | `ge` | Greater than or equal to `VALUE`. |
 | `lt` | Less than `VALUE`. |
@@ -71,12 +71,20 @@ range (bounds included):
 | --- | --- |
 | `eq` | `min >= VALUE` and `max <= VALUE` (every value equals `VALUE`) |
 | `ne` | `min < VALUE` or `max > VALUE` (some value differs from `VALUE`) |
-| `in` | `min <= VALUE <= max` |
-| `ni` | `VALUE < min` or `VALUE > max` |
+| `in` | `min <= VALUE <= max`; a single number must equal `VALUE` |
+| `ni` | `VALUE < min` or `VALUE > max`; a single number must differ from `VALUE` |
 | `gt` | The range's `min` is greater than `VALUE`. |
 | `ge` | The range's `min` is greater than or equal to `VALUE`. |
 | `lt` | The range's `max` is less than `VALUE`. |
 | `le` | The range's `max` is less than or equal to `VALUE`. |
+
+### Non-numeric values with `gt`, `ge`, `lt`, `le` and the `a` operators
+
+If `VALUE` is not a number, for example `le:A`, these operators compare only
+string metadata, alphabetically and ignoring case. Numbers and ranges never
+match. This is useful for ISO dates, for example `run_date=ge:2026-01-01`.
+Digits sort before letters, so `le:A` also matches a string such as
+`2026-03-01`.
 
 ## Examples
 

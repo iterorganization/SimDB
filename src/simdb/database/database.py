@@ -1,5 +1,6 @@
 import contextlib
 import json
+import operator
 import shutil
 import sys
 import uuid
@@ -24,6 +25,7 @@ from sqlalchemy import (
     false,
     func,
     text,
+    true,
 )
 from sqlalchemy import and_ as sql_and
 from sqlalchemy import cast as sql_cast
@@ -566,16 +568,32 @@ class Database:
                 return op(json_access, compare_value)
             return op(func.cast(json_access, String), compare_value)
 
-        def _number_cmp(cmp_op):
+        def _is_number():
+            if dialect == "postgresql":
+                return func.jsonb_typeof(json_obj) == "number"
+            return func.json_type(column, f'$."{key}"').in_(["integer", "real"])
+
+        def _is_range():
             if dialect == "postgresql":
                 return sql_and(
-                    func.jsonb_typeof(json_obj) == "number",
-                    cmp_op(),
+                    func.jsonb_typeof(json_obj) == "object",
+                    func.jsonb_typeof(json_obj.op("->")("min")) == "number",
+                    func.jsonb_typeof(json_obj.op("->")("max")) == "number",
                 )
+            numeric = ["integer", "real"]
             return sql_and(
-                func.json_type(column, f'$."{key}"').in_(["integer", "real"]),
-                cmp_op(),
+                func.json_type(column, f'$."{key}"') == "object",
+                func.json_type(column, f'$."{key}".min').in_(numeric),
+                func.json_type(column, f'$."{key}".max').in_(numeric),
             )
+
+        def _is_string():
+            if dialect == "postgresql":
+                return func.jsonb_typeof(json_obj) == "string"
+            return func.json_type(column, f'$."{key}"') == "text"
+
+        def _number_cmp(cmp_op):
+            return sql_and(_is_number(), cmp_op())
 
         def _num_with_op(cmp_op):
             if cmp_float is None:
@@ -585,19 +603,7 @@ class Database:
         def _range_cmp(cmp_op, otherwise=None):
             if cmp_float is None:
                 return None
-            if dialect == "postgresql":
-                is_range = sql_and(
-                    func.jsonb_typeof(json_obj) == "object",
-                    func.jsonb_typeof(json_obj.op("->")("min")) == "number",
-                    func.jsonb_typeof(json_obj.op("->")("max")) == "number",
-                )
-            else:
-                numeric = ["integer", "real"]
-                is_range = sql_and(
-                    func.json_type(column, f'$."{key}"') == "object",
-                    func.json_type(column, f'$."{key}".min').in_(numeric),
-                    func.json_type(column, f'$."{key}".max').in_(numeric),
-                )
+            is_range = _is_range()
             low = sql_cast(json_min, Float)
             high = sql_cast(json_max, Float)
             if otherwise is None:
@@ -610,6 +616,24 @@ class Database:
             if range_ is None:
                 return scalar
             return sql_or(scalar, range_)
+
+        ordering_ops = {
+            QueryType.GT: operator.gt,
+            QueryType.GE: operator.ge,
+            QueryType.LT: operator.lt,
+            QueryType.LE: operator.le,
+            QueryType.AGT: operator.gt,
+            QueryType.AGE: operator.ge,
+            QueryType.ALT: operator.lt,
+            QueryType.ALE: operator.le,
+        }
+        if cmp_float is None and query_type in ordering_ops:
+            # Non-numeric VALUE: compare strings alphabetically, never numbers.
+            op = ordering_ops[query_type]
+            return case(
+                (_is_string(), _string_cmp(lambda a, b: op(func.lower(a), b.lower()))),
+                else_=false(),
+            )
 
         # On a {min, max} range: eq/in = inside, ne/ni = outside, gt/lt = whole range.
         if query_type == QueryType.EQ:
@@ -626,20 +650,35 @@ class Database:
                 otherwise=scalar_ne,
             )
             return scalar_ne if range_ne is None else range_ne
-        elif query_type == QueryType.IN:
-            scalar_in = _string_cmp(lambda a, b: a.ilike(f"%{b}%"))
-            range_in = _range_cmp(
-                lambda lo, hi: sql_and(lo <= cmp_float, hi >= cmp_float),
-                otherwise=scalar_in,
+        elif query_type in (QueryType.IN, QueryType.NI):
+            # Numbers/ranges: min <= VALUE <= max (no substring); text: substring.
+            negate = query_type == QueryType.NI
+            if negate:
+                text_cmp = _string_cmp(lambda a, b: a.notilike(f"%{b}%"))
+            else:
+                text_cmp = _string_cmp(lambda a, b: a.ilike(f"%{b}%"))
+            if cmp_float is None:
+                return case(
+                    (sql_or(_is_range(), _is_number()), true() if negate else false()),
+                    else_=text_cmp,
+                )
+            if negate:
+                range_match = sql_or(
+                    sql_cast(json_min, Float) > cmp_float,
+                    sql_cast(json_max, Float) < cmp_float,
+                )
+                number_match = sql_cast(json_access, Float) != cmp_float
+            else:
+                range_match = sql_and(
+                    sql_cast(json_min, Float) <= cmp_float,
+                    sql_cast(json_max, Float) >= cmp_float,
+                )
+                number_match = sql_cast(json_access, Float) == cmp_float
+            return case(
+                (_is_range(), range_match),
+                (_is_number(), number_match),
+                else_=text_cmp,
             )
-            return scalar_in if range_in is None else range_in
-        elif query_type == QueryType.NI:
-            scalar_ni = _string_cmp(lambda a, b: a.notilike(f"%{b}%"))
-            range_ni = _range_cmp(
-                lambda lo, hi: sql_or(lo > cmp_float, hi < cmp_float),
-                otherwise=scalar_ni,
-            )
-            return scalar_ni if range_ni is None else range_ni
         elif query_type == QueryType.GT:
             return _scalar_or_range(
                 _num_with_op(lambda: sql_cast(json_access, Float) > cmp_float),

@@ -307,11 +307,16 @@ class TestRangeWithScalarComparators:
                 QueryType.NE,
                 {"low", "mid", "high", "scalar", "text", "other_object"},
             ),
-            # in: VALUE lies within the range, bounds included.
-            # A scalar keeps the substring match: "5.0" contains "5".
+            # in: min <= VALUE <= max, numerically; a scalar must equal VALUE.
             ("5", QueryType.IN, {"mid", "scalar"}),
+            ("5.00", QueryType.IN, {"mid", "scalar"}),
             ("4", QueryType.IN, {"mid", "flat"}),
             ("5", QueryType.NI, {"low", "high", "flat", "text", "other_object"}),
+            (
+                "fiv",
+                QueryType.NI,
+                {"low", "mid", "high", "flat", "scalar", "other_object"},
+            ),
             # agt/age/alt/ale: any value satisfies it, single numbers included.
             ("8", QueryType.AGT, {"high"}),
             ("4.5", QueryType.AGT, {"mid", "high", "scalar"}),
@@ -319,6 +324,11 @@ class TestRangeWithScalarComparators:
             ("2", QueryType.ALT, {"low"}),
             ("5.5", QueryType.ALT, {"low", "mid", "flat", "scalar"}),
             ("5", QueryType.ALE, {"low", "mid", "flat", "scalar"}),
+            # Ordering with a non-numeric VALUE: strings only, alphabetically.
+            ("A", QueryType.GT, {"text"}),
+            ("z", QueryType.LE, {"text"}),
+            ("G", QueryType.LT, {"text"}),
+            ("A", QueryType.AGT, {"text"}),
             # Non-numeric values are still compared as strings.
             ("fiv", QueryType.IN, {"text"}),
             ("five", QueryType.EQ, {"text"}),
