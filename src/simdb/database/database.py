@@ -660,17 +660,27 @@ class Database:
                 _num_with_op(lambda: sql_cast(json_access, Float) <= cmp_float),
                 _range_cmp(lambda lo, hi: hi <= cmp_float),
             )
+        # agt/age/alt/ale: any value satisfies it; on a scalar same as gt/ge/lt/le.
         elif query_type == QueryType.AGT:
-            if cmp_float is not None:
-                return sql_cast(json_max, Float) > cmp_float
+            return _scalar_or_range(
+                _num_with_op(lambda: sql_cast(json_access, Float) > cmp_float),
+                _range_cmp(lambda lo, hi: hi > cmp_float),
+            )
         elif query_type == QueryType.AGE:
-            if cmp_float is not None:
-                return sql_cast(json_max, Float) >= cmp_float
+            return _scalar_or_range(
+                _num_with_op(lambda: sql_cast(json_access, Float) >= cmp_float),
+                _range_cmp(lambda lo, hi: hi >= cmp_float),
+            )
         elif query_type == QueryType.ALT:
-            if cmp_float is not None:
-                return sql_cast(json_min, Float) < cmp_float
-        elif query_type == QueryType.ALE and cmp_float is not None:
-            return sql_cast(json_min, Float) <= cmp_float
+            return _scalar_or_range(
+                _num_with_op(lambda: sql_cast(json_access, Float) < cmp_float),
+                _range_cmp(lambda lo, hi: lo < cmp_float),
+            )
+        elif query_type == QueryType.ALE:
+            return _scalar_or_range(
+                _num_with_op(lambda: sql_cast(json_access, Float) <= cmp_float),
+                _range_cmp(lambda lo, hi: lo <= cmp_float),
+            )
 
         return None
 

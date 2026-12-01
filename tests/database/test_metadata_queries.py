@@ -312,6 +312,13 @@ class TestRangeWithScalarComparators:
             ("5", QueryType.IN, {"mid", "scalar"}),
             ("4", QueryType.IN, {"mid", "flat"}),
             ("5", QueryType.NI, {"low", "high", "flat", "text", "other_object"}),
+            # agt/age/alt/ale: any value satisfies it, single numbers included.
+            ("8", QueryType.AGT, {"high"}),
+            ("4.5", QueryType.AGT, {"mid", "high", "scalar"}),
+            ("5", QueryType.AGE, {"mid", "high", "scalar"}),
+            ("2", QueryType.ALT, {"low"}),
+            ("5.5", QueryType.ALT, {"low", "mid", "flat", "scalar"}),
+            ("5", QueryType.ALE, {"low", "mid", "flat", "scalar"}),
             # Non-numeric values are still compared as strings.
             ("fiv", QueryType.IN, {"text"}),
             ("five", QueryType.EQ, {"text"}),
@@ -324,10 +331,6 @@ class TestRangeWithScalarComparators:
     )
     def test_range_comparison(self, db, sims, value, query_type, expected):
         assert self.aliases(db, value, query_type) == expected
-
-    def test_any_comparators_unchanged(self, db, sims):
-        assert self.aliases(db, "8", QueryType.AGT) == {"high"}
-        assert self.aliases(db, "2", QueryType.ALT) == {"low"}
 
 
 class TestStringCaseInsensitive:

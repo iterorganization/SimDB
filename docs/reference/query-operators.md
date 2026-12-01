@@ -49,14 +49,16 @@ These operators apply to a metadata value shaped as a range object with `min`
 and `max` keys, for example `time: {min: 2.0, max: 8.5}`. The `a` prefix stands
 for "any": the comparison succeeds if any value in the range satisfies it, which
 is tested against the range's `max` (for `agt`/`age`) or `min` (for
-`alt`/`ale`). They work for both local and remote queries.
+`alt`/`ale`). They also work on a single number, such as
+`global_quantities.r0.value`, where they give the same result as `gt`, `ge`,
+`lt` and `le`. They work for both local and remote queries.
 
 | Modifier | Meaning |
 | --- | --- |
-| `agt` | The range's `max` is greater than `VALUE`. |
-| `age` | The range's `max` is greater than or equal to `VALUE`. |
-| `alt` | The range's `min` is less than `VALUE`. |
-| `ale` | The range's `min` is less than or equal to `VALUE`. |
+| `agt` | The range's `max` (or the single number) is greater than `VALUE`. |
+| `age` | The range's `max` (or the single number) is greater than or equal to `VALUE`. |
+| `alt` | The range's `min` (or the single number) is less than `VALUE`. |
+| `ale` | The range's `min` (or the single number) is less than or equal to `VALUE`. |
 
 The regular operators also work on a range, with a numeric `VALUE`. `eq`, `gt`,
 `ge`, `lt` and `le` succeed only if **every** value in the range satisfies them,
