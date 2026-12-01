@@ -2,7 +2,15 @@ import re
 
 import click
 
+from simdb.cli.transfer_progress import PROGRESS_OPTION, parse_progress_style
+
 from . import pass_config
+
+# Options that only accept some values: option name -> function returning the
+# value to store, or raising ValueError with a hint at the valid values.
+_VALIDATORS = {
+    PROGRESS_OPTION: lambda value: parse_progress_style(value).value,
+}
 
 
 @click.group()
@@ -25,6 +33,12 @@ def get(config, option):
 @click.argument("value")
 def set(config, option, value):
     """Set the OPTION to the given VALUE."""
+    validate = _VALIDATORS.get(option.strip().lower())
+    if validate is not None:
+        try:
+            value = validate(value)
+        except ValueError as err:
+            raise click.BadParameter(str(err), param_hint="VALUE") from None
     config.set_option(option, value)
     config.save()
 
