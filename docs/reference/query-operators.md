@@ -57,15 +57,19 @@ is tested against the range's `max` (for `agt`/`age`) or `min` (for
 | `alt` | The range's `min` is less than `VALUE`. |
 | `ale` | The range's `min` is less than or equal to `VALUE`. |
 
-The regular operators also work on a range, with a numeric `VALUE`. `gt`, `ge`,
-`lt` and `le` succeed only if **every** value in the range satisfies them, and
-`eq`/`in` and `ne`/`ni` test whether `VALUE` lies inside or outside the range
-(bounds included):
+The regular operators also work on a range, with a numeric `VALUE`. `eq`, `gt`,
+`ge`, `lt` and `le` succeed only if **every** value in the range satisfies them,
+so `eq:x` matches the same simulations as `ge:x le:x`: a range whose `min` and
+`max` both equal `x`. `ne` is the opposite of `eq`: some value in the range
+differs from `VALUE`. `in`/`ni` test whether `VALUE` lies inside or outside the
+range (bounds included):
 
 | Modifier | On a range |
 | --- | --- |
-| `eq`, `in` | `min <= VALUE <= max` |
-| `ne`, `ni` | `VALUE < min` or `VALUE > max` |
+| `eq` | `min >= VALUE` and `max <= VALUE` (every value equals `VALUE`) |
+| `ne` | `min < VALUE` or `max > VALUE` (some value differs from `VALUE`) |
+| `in` | `min <= VALUE <= max` |
+| `ni` | `VALUE < min` or `VALUE > max` |
 | `gt` | The range's `min` is greater than `VALUE`. |
 | `ge` | The range's `min` is greater than or equal to `VALUE`. |
 | `lt` | The range's `max` is less than `VALUE`. |
