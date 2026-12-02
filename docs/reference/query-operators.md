@@ -16,7 +16,8 @@ NAME=[modifier:]VALUE
 - `NAME` is the metadata field to match. Nested fields use dotted names, for
   example `code.name`.
 - `modifier` is one of the operators below. If omitted, equality (`eq`) is used.
-- String comparisons are case-insensitive.
+- String comparisons with `eq`, `ne`, `in` and `ni` are case-insensitive:
+  `machine=iter`, `machine=ITER` and `machine=in:Iter` all match `ITER`.
 - Passing several constraints matches simulations that satisfy **all** of them
   (logical AND).
 
@@ -32,10 +33,10 @@ These operators are available for both local and remote queries:
 
 | Modifier | Meaning |
 | --- | --- |
-| `eq` | Equal to `VALUE` (the default when no modifier is given). |
-| `ne` | Not equal to `VALUE`. |
-| `in` | Field contains `VALUE` (substring match). |
-| `ni` | Field does not contain `VALUE`. |
+| `eq` | Equal to `VALUE`, ignoring case (the default when no modifier is given). |
+| `ne` | Not equal to `VALUE`, ignoring case. |
+| `in` | Text contains `VALUE` (substring match), ignoring case. Text only: never matches a number or a range. |
+| `ni` | Text does not contain `VALUE`, ignoring case. Text only: never matches a number or a range. |
 | `gt` | Greater than `VALUE`. |
 | `ge` | Greater than or equal to `VALUE`. |
 | `lt` | Less than `VALUE`. |
@@ -48,14 +49,40 @@ These operators apply to a metadata value shaped as a range object with `min`
 and `max` keys, for example `time: {min: 2.0, max: 8.5}`. The `a` prefix stands
 for "any": the comparison succeeds if any value in the range satisfies it, which
 is tested against the range's `max` (for `agt`/`age`) or `min` (for
-`alt`/`ale`). They work for both local and remote queries.
+`alt`/`ale`). They also work on a single number, such as
+`global_quantities.r0.value`, where they give the same result as `gt`, `ge`,
+`lt` and `le`. They work for both local and remote queries.
 
 | Modifier | Meaning |
 | --- | --- |
-| `agt` | The range's `max` is greater than `VALUE`. |
-| `age` | The range's `max` is greater than or equal to `VALUE`. |
-| `alt` | The range's `min` is less than `VALUE`. |
-| `ale` | The range's `min` is less than or equal to `VALUE`. |
+| `agt` | The range's `max` (or the single number) is greater than `VALUE`. |
+| `age` | The range's `max` (or the single number) is greater than or equal to `VALUE`. |
+| `alt` | The range's `min` (or the single number) is less than `VALUE`. |
+| `ale` | The range's `min` (or the single number) is less than or equal to `VALUE`. |
+
+The regular operators also work on a range, with a numeric `VALUE`. `eq`, `gt`,
+`ge`, `lt` and `le` succeed only if **every** value in the range satisfies them,
+so `eq:x` matches the same simulations as `ge:x le:x`: a range whose `min` and
+`max` both equal `x`. `ne` is the opposite of `eq`: some value in the range
+differs from `VALUE`. To find ranges that contain `VALUE`, use `age:VALUE
+ale:VALUE` (`in` and `ni` work on text only):
+
+| Modifier | On a range |
+| --- | --- |
+| `eq` | `min >= VALUE` and `max <= VALUE` (every value equals `VALUE`) |
+| `ne` | `min < VALUE` or `max > VALUE` (some value differs from `VALUE`) |
+| `gt` | The range's `min` is greater than `VALUE`. |
+| `ge` | The range's `min` is greater than or equal to `VALUE`. |
+| `lt` | The range's `max` is less than `VALUE`. |
+| `le` | The range's `max` is less than or equal to `VALUE`. |
+
+### Non-numeric values with `gt`, `ge`, `lt`, `le` and the `a` operators
+
+If `VALUE` is not a number, for example `le:A`, these operators compare only
+string metadata, alphabetically and ignoring case. Numbers and ranges never
+match. This is useful for ISO dates, for example `run_date=ge:2026-01-01`.
+Digits sort before letters, so `le:A` also matches a string such as
+`2026-03-01`.
 
 ## Examples
 

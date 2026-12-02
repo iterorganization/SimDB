@@ -15,7 +15,7 @@ from simdb.database.models.watcher import Watcher
 from simdb.notifications import Notification
 
 from . import check_meta_args, pass_config, query_help
-from .utils import print_simulations, print_trace
+from .utils import no_results_hints, print_simulations, print_trace
 from .validators import validate_non_negative, validate_positive
 
 pass_api = click.make_pass_decorator(RemoteAPI)
@@ -491,7 +491,11 @@ def remote_query(
     names += meta
 
     print_simulations(
-        simulations, verbose=config.verbose, metadata_names=names, show_uuid=show_uuid
+        simulations,
+        verbose=config.verbose,
+        metadata_names=names,
+        show_uuid=show_uuid,
+        hints=no_results_hints(constraints),
     )
 
 

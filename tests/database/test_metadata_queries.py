@@ -254,6 +254,122 @@ class TestQueryMeta:
         assert aliases == {"sim1", "sim3"}
 
 
+class TestRangeWithScalarComparators:
+    """eq/ne/in/ni/gt/ge/lt/le on metadata stored as a {min, max} range.
+
+    Numeric arrays are stored as ranges (see the 28bee3aa2429 migration), so a
+    query such as ``global_quantities.ip.value=gt:...`` has to compare against
+    the range instead of treating it as a non-numeric value.
+    """
+
+    @pytest.fixture
+    def sims(self, db):
+        for alias, value in [
+            ("low", {"min": 1.0, "max": 3.0}),
+            ("mid", {"min": 4.0, "max": 6.0}),
+            ("high", {"min": 7.0, "max": 9.0}),
+            ("flat", {"min": 4.0, "max": 4.0}),
+            ("scalar", 5.0),
+            ("text", "five"),
+            ("other_object", {"name": "x"}),
+        ]:
+            db.insert_simulation(create_simulation(alias=alias, metadata={"v": value}))
+        db.insert_simulation(create_simulation(alias="missing", metadata={"w": 1}))
+        db.session.commit()
+
+    def aliases(self, db, value, query_type):
+        return {r.alias for r in db.query_meta([("v", value, query_type)])}
+
+    @pytest.mark.parametrize(
+        "value, query_type, expected",
+        [
+            # The whole range must satisfy gt/ge/lt/le.
+            ("3.5", QueryType.GT, {"mid", "high", "flat", "scalar"}),
+            ("4", QueryType.GT, {"high", "scalar"}),
+            ("4", QueryType.GE, {"mid", "high", "flat", "scalar"}),
+            ("6.5", QueryType.LT, {"low", "mid", "flat", "scalar"}),
+            ("6", QueryType.LT, {"low", "flat", "scalar"}),
+            ("6", QueryType.LE, {"low", "mid", "flat", "scalar"}),
+            # eq: every value in the range equals VALUE (same as ge + le).
+            ("4", QueryType.EQ, {"flat"}),
+            ("4.0", QueryType.EQ, {"flat"}),
+            ("5.0", QueryType.EQ, {"scalar"}),
+            ("9", QueryType.EQ, set()),
+            # ne is the opposite of eq: some value in the range differs from VALUE.
+            # A scalar is compared as text, and "5.0" differs from "5".
+            (
+                "5",
+                QueryType.NE,
+                {"low", "mid", "high", "flat", "scalar", "text", "other_object"},
+            ),
+            (
+                "4",
+                QueryType.NE,
+                {"low", "mid", "high", "scalar", "text", "other_object"},
+            ),
+            # in/ni: substring match on text only; numbers and ranges never match.
+            ("5", QueryType.IN, set()),
+            ("e", QueryType.IN, {"text", "other_object"}),
+            ("5", QueryType.NI, {"text", "other_object"}),
+            ("fiv", QueryType.NI, {"other_object"}),
+            # agt/age/alt/ale: any value satisfies it, single numbers included.
+            ("8", QueryType.AGT, {"high"}),
+            ("4.5", QueryType.AGT, {"mid", "high", "scalar"}),
+            ("5", QueryType.AGE, {"mid", "high", "scalar"}),
+            ("2", QueryType.ALT, {"low"}),
+            ("5.5", QueryType.ALT, {"low", "mid", "flat", "scalar"}),
+            ("5", QueryType.ALE, {"low", "mid", "flat", "scalar"}),
+            # Ordering with a non-numeric VALUE: strings only, alphabetically.
+            ("A", QueryType.GT, {"text"}),
+            ("z", QueryType.LE, {"text"}),
+            ("G", QueryType.LT, {"text"}),
+            ("A", QueryType.AGT, {"text"}),
+            # Non-numeric values are still compared as strings.
+            ("fiv", QueryType.IN, {"text"}),
+            ("five", QueryType.EQ, {"text"}),
+            (
+                "five",
+                QueryType.NE,
+                {"low", "mid", "high", "flat", "scalar", "other_object"},
+            ),
+        ],
+    )
+    def test_range_comparison(self, db, sims, value, query_type, expected):
+        assert self.aliases(db, value, query_type) == expected
+
+
+class TestStringCaseInsensitive:
+    """eq/ne/in/ni on string metadata ignore case, like alias queries."""
+
+    @pytest.fixture
+    def sims(self, db):
+        for alias, machine in [("upper", "ITER"), ("lower", "iter"), ("other", "JET")]:
+            db.insert_simulation(
+                create_simulation(alias=alias, metadata={"machine": machine})
+            )
+        db.session.commit()
+
+    def aliases(self, db, value, query_type):
+        return {r.alias for r in db.query_meta([("machine", value, query_type)])}
+
+    @pytest.mark.parametrize(
+        "value, query_type, expected",
+        [
+            ("iter", QueryType.EQ, {"upper", "lower"}),
+            ("ITER", QueryType.EQ, {"upper", "lower"}),
+            ("iTeR", QueryType.EQ, {"upper", "lower"}),
+            ("Iter", QueryType.NE, {"other"}),
+            ("jet", QueryType.EQ, {"other"}),
+            ("JET", QueryType.NE, {"upper", "lower"}),
+            # in/ni were already case-insensitive; eq/ne now match them.
+            ("ITE", QueryType.IN, {"upper", "lower"}),
+            ("ite", QueryType.NI, {"other"}),
+        ],
+    )
+    def test_case_insensitive(self, db, sims, value, query_type, expected):
+        assert self.aliases(db, value, query_type) == expected
+
+
 class TestListSimulationData:
     def test_list_simulation_data_empty_database(self, db):
         count, results = db.list_simulation_data([])
