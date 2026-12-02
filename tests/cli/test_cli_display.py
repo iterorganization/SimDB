@@ -12,6 +12,7 @@ from rich.console import Console
 from simdb.cli.commands import utils
 from simdb.cli.commands.utils import (
     is_numeric_1d,
+    no_results_hints,
     print_quantity,
     print_simulations,
     print_trace,
@@ -335,3 +336,32 @@ def test_print_trace_handles_a_replacement_without_a_reason(capsys):
     output = capsys.readouterr().out
     assert "Replaces:" in output
     assert "reason" not in output
+
+
+@pytest.mark.parametrize(
+    "constraint, expected",
+    [
+        ("r0=in:6.2", "only searches text"),
+        ("r0=ni:6", "only searches text"),
+        ("ids_properties.creation_date=ge:2026", "text such as dates is skipped"),
+        ("ids_properties.creation_date=ge:2026-01-01", "ISO format"),
+        ("r0=le:A", "numbers never match"),
+    ],
+)
+def test_no_results_hints_explain_type_mismatch(constraint, expected):
+    (hint,) = no_results_hints([constraint])
+    assert expected in hint
+
+
+@pytest.mark.parametrize(
+    "constraint", ["machine=in:iter", "alias=in:5", "r0=eq:6", "r0=bad:1"]
+)
+def test_no_results_hints_skip_ordinary_constraints(constraint):
+    assert no_results_hints([constraint]) == []
+
+
+def test_print_simulations_prints_hints_only_when_empty(capsys):
+    print_simulations([], hints=["first"])
+    assert "No simulations found\nNote: first" in capsys.readouterr().out
+    print_simulations([make_simulation("sim")], hints=["first"])
+    assert "Note" not in capsys.readouterr().out
