@@ -11,6 +11,7 @@ import yaml
 from simdb.config import Config, ConfigError
 from simdb.database.models.simulation import Simulation
 from simdb.remote.models import RangeValue
+from simdb.validation.report import VALIDATION_REPORT_KEY
 
 ValidatorBase = cast(Any, cerberus.Validator)
 
@@ -252,8 +253,10 @@ class Validator:
             raise LoadError("Failed to parse validation schema") from err
 
     def validate(self, sim: Simulation) -> None:
-        # convert sim to dictionary
+        # convert sim to dictionary, leaving out the report of an earlier
+        # validation: it is the server's own output, not metadata to check
         data = sim.meta_dict()
+        data.pop(VALIDATION_REPORT_KEY, None)
         # validate using cerberus
         if not self._validator.validate(data):
             raise ValidationError(self._validator.errors)

@@ -1,4 +1,3 @@
-import itertools
 import logging
 import os
 import shutil
@@ -23,6 +22,7 @@ from simdb.imas.utils import (
     remote_substitution_enabled,
 )
 from simdb.remote.models import FileData, FileDataList
+from simdb.validation import ValidationReport, record_validation, validate_simulation
 from simdb.workers.celery import celery_app
 
 logger = logging.getLogger(__name__)
@@ -246,22 +246,59 @@ def copy_files_task(
 
 
 @celery_app.task
-def validate_imas_task(simulation_uuid: UUID):
+def validate_simulation_task(simulation_uuid: UUID):
+    """Validate the metadata and files of an ingested simulation.
+
+    Runs the same checks as a v1.2 upload with ``validation.auto_validate``:
+    the metadata schemas and, when ``file_validation.type`` is configured, the
+    file validator (the IMAS-Validator for ``ids_validator``). The outcome is
+    recorded as for v1.2: the simulation status becomes passed or failed and
+    the report of every check is stored in the simulation metadata. Watchers
+    are told about a failure.
+
+    Validation is decoupled from the ingestion: it runs after the simulation
+    has been marked COMPLETED and never changes the ingestion status, so a
+    client does not wait for it.
+    """
     config = Config()
     config.load()
     database = get_db(config)
 
     try:
         simulation = database.get_simulation(simulation_uuid.hex)
-        simulation.ingestion_status = IngestionStatus.VALIDATING
+        try:
+            report = validate_simulation(simulation, config)
+        except Exception as err:
+            # A validator that cannot run (not installed, misconfigured, a bad
+            # schema) is a failed validation too, so the outcome is visible on
+            # the simulation. The report is readable by every user, so it names
+            # the error type only; the details are the operator's, in this log.
+            logger.exception(
+                "Validation of simulation %s could not run", simulation_uuid.hex
+            )
+            report = ValidationReport(
+                error=f"{type(err).__name__}; see the worker log for details"
+            )
+        record_validation(simulation, report)
         database.session.commit()
 
-        for _file in itertools.chain(simulation.inputs, simulation.outputs):
-            # TODO
-            pass
-
-        simulation.ingestion_status = IngestionStatus.VALIDATED
-        database.session.commit()
+        if report.error is not None:
+            # The validator could not run: that is the operator's problem,
+            # already logged above, not something the watchers can act on.
+            return
+        if not report.passed:
+            logger.warning(
+                "Validation of simulation %s failed:\n%s",
+                simulation_uuid.hex,
+                report.text,
+            )
+            label = _simulation_label(simulation)
+            _notify_watchers(
+                simulation,
+                f"Simulation {label} failed validation",
+                f"Validation of simulation {label} failed:\n\n"
+                f"{report.text}{_EMAIL_FOOTER}",
+            )
     finally:
         database.close()
 

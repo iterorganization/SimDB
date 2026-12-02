@@ -7,9 +7,11 @@ import pytest
 
 from simdb.checksum import format_checksum, hash_file
 from simdb.config import Config
+from simdb.database.models import Simulation
 from simdb.enums import IngestionStatus
 from simdb.imas.utils import SimDBUrl
 from simdb.remote.models import FileData
+from simdb.validation.report import MetadataReport, ValidationReport
 from simdb.workers import tasks as simdb_tasks
 from simdb.workers.tasks import (
     _checksum_matches,
@@ -22,6 +24,7 @@ from simdb.workers.tasks import (
     _resolve_uri_to_path,
     cleanup_http_staging_task,
     copy_files_task,
+    validate_simulation_task,
 )
 
 
@@ -257,6 +260,55 @@ def test_notify_watchers_noop_without_watchers():
         _notify_watchers(simulation, "subject", "body")
 
     delay.assert_not_called()
+
+
+def test_validate_simulation_task_records_a_failed_validation(task_environment):
+    """A failed validation is kept with the simulation without touching the
+    ingestion, which has already completed, and the watchers are told."""
+    env = task_environment
+    env["simulation"].ingestion_status = IngestionStatus.COMPLETED
+    env["simulation"].watchers = [mock.MagicMock(email="watcher@example.com")]
+    report = ValidationReport(MetadataReport(error="rule X failed"))
+
+    with mock.patch(
+        "simdb.workers.tasks.validate_simulation", return_value=report
+    ), mock.patch.object(simdb_tasks.send_email_task, "delay") as delay:
+        validate_simulation_task(env["simulation_uuid"])
+
+    assert env["simulation"].status == Simulation.Status.FAILED
+    assert env["simulation"].ingestion_status == IngestionStatus.COMPLETED
+    env["simulation"].set_meta.assert_called_once_with(
+        "validation_report", report.to_dict()
+    )
+    subject, body, to_addresses = delay.call_args.args
+    assert "failed validation" in subject
+    assert "rule X failed" in body
+    assert to_addresses == ["watcher@example.com"]
+    env["db"].close.assert_called_once()
+
+
+def test_validate_simulation_task_records_a_validation_that_could_not_run(
+    task_environment,
+):
+    """A validator that cannot run (not installed, misconfigured) is a failed
+    validation, recorded on the simulation by error type only: every user can
+    read the report, so the details stay in the worker log. The watchers are
+    not emailed: it is the operator's problem, not theirs."""
+    env = task_environment
+    env["simulation"].watchers = [mock.MagicMock(email="watcher@example.com")]
+    error = PermissionError(13, "Permission denied", "/srv/simdb/schemas/secret")
+
+    with mock.patch(
+        "simdb.workers.tasks.validate_simulation", side_effect=error
+    ), mock.patch.object(simdb_tasks.send_email_task, "delay") as delay:
+        validate_simulation_task(env["simulation_uuid"])
+
+    assert env["simulation"].status == Simulation.Status.FAILED
+    report = env["simulation"].set_meta.call_args.args[1]
+    assert report["error"].startswith("PermissionError")
+    assert "/srv/simdb" not in report["error"]
+    delay.assert_not_called()
+    env["db"].close.assert_called_once()
 
 
 def test_copy_files_task_http_keeps_imas_folder_flattens_sibling(task_environment):
