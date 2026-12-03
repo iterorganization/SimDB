@@ -1,5 +1,5 @@
 # Build stage: Install dependencies and prepare the application
-FROM ghcr.io/astral-sh/uv:0.13.10-python3.12-trixie-slim@sha256:a3fdff607889036fef414975e3701d14a2b6734ffec10cbdd5ce60d2b6c8853a \
+FROM ghcr.io/astral-sh/uv:0.13.12-python3.12-trixie-slim@sha256:e887a80d56c5de4f852a9e3af036fb659f5bdf8d630f78bbd946ebcaa56719e0 \
     AS build
 
 ENV UV_LINK_MODE=copy \
@@ -33,7 +33,7 @@ RUN uv sync --locked --no-dev --extra all
 ENV SIMDB_SITE_CONFIG_PATH=/app/config/simdb.cfg
 
 # Runtime stage: Minimal image with only runtime dependencies
-FROM ghcr.io/astral-sh/uv:0.13.10-python3.12-trixie-slim@sha256:a3fdff607889036fef414975e3701d14a2b6734ffec10cbdd5ce60d2b6c8853a \
+FROM ghcr.io/astral-sh/uv:0.13.12-python3.12-trixie-slim@sha256:e887a80d56c5de4f852a9e3af036fb659f5bdf8d630f78bbd946ebcaa56719e0 \
     AS service
 
 ENV UV_LINK_MODE=copy \
