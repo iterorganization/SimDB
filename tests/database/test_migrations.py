@@ -1,6 +1,12 @@
+import json
+import pickle
+import uuid
 from unittest import mock
 
+import numpy as np
 import pytest
+from alembic.operations import Operations
+from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect, text
 
@@ -13,6 +19,7 @@ from simdb.database.database import (
     get_local_db,
     run_migrations,
 )
+from simdb.imas.utils import FLOAT_MISSING_VALUE, INT_MISSING_VALUE
 
 
 def test_migrations_initialize_outside_checkout(tmp_path, monkeypatch):
@@ -28,6 +35,7 @@ def test_migrations_initialize_outside_checkout(tmp_path, monkeypatch):
 
 
 UNKNOWN_REVISION = "from_newer_simdb"
+REVISION_BEFORE_METADATA_JSON = "9e9a4a7cd639"
 
 
 def _migrated_engine(db_file, revision=None):
@@ -80,3 +88,83 @@ def test_local_db_from_a_newer_simdb_explains_how_to_recover(ask, tmp_path):
     assert "newer version of SimDB" in message
     assert str(db_file) in message
     assert str(tmp_path / "backups") in message
+
+
+def _upgrade(engine, target):
+    script = ScriptDirectory.from_config(_alembic_config())
+    with engine.connect() as conn:
+        context = MigrationContext.configure(
+            conn, opts={"fn": lambda rev, _: script._upgrade_revs(target, rev)}
+        )
+        with context.begin_transaction(), Operations.context(context):
+            context.run_migrations()
+
+
+def _migrate_pickled_metadata(tmp_path, values):
+    """Store ``values`` as pickled metadata rows the way SimDB did before the
+    metadata JSON column, run the remaining migrations and return the result."""
+    engine = create_engine(f"sqlite:///{tmp_path / 'sim.db'}")
+    _upgrade(engine, REVISION_BEFORE_METADATA_JSON)
+    with engine.begin() as conn:
+        conn.execute(
+            text(
+                "INSERT INTO simulations (id, uuid, alias, datetime) "
+                "VALUES (1, :uuid, 'jorek-case', '2026-01-01 00:00:00')"
+            ),
+            {"uuid": uuid.uuid4().hex},
+        )
+        for element, value in values.items():
+            conn.execute(
+                text(
+                    "INSERT INTO metadata (sim_id, element, value) "
+                    "VALUES (1, :element, :value)"
+                ),
+                {"element": element, "value": pickle.dumps(value)},
+            )
+
+    _upgrade(engine, "head")
+
+    with engine.connect() as conn:
+        stored = conn.execute(text("SELECT metadata FROM simulations")).scalar_one()
+    return json.loads(stored)
+
+
+def test_metadata_migration_ranges_ignore_nan_inf_and_imas_empty_samples(tmp_path):
+    """#189: one NaN sample must not turn the migrated range into [nan, nan]."""
+    metadata = _migrate_pickled_metadata(
+        tmp_path,
+        {
+            "global_quantities.li_3.value": np.array([np.nan, 0.8, 1.2, np.inf]),
+            "global_quantities.ip.value": np.array([FLOAT_MISSING_VALUE, -2.0, 3.0]),
+            "time_slice.boundary.type": np.array([INT_MISSING_VALUE, 1, 4]),
+        },
+    )
+
+    assert metadata["global_quantities.li_3.value"] == {"min": 0.8, "max": 1.2}
+    assert metadata["global_quantities.ip.value"] == {"min": -2.0, "max": 3.0}
+    boundary_type = metadata["time_slice.boundary.type"]
+    assert boundary_type == {"min": 1.0, "max": 4.0}
+    assert all(isinstance(bound, float) for bound in boundary_type.values())
+
+
+def test_metadata_migration_drops_arrays_without_valid_samples(tmp_path):
+    """Matches ingest, which does not record arrays holding only empty values."""
+    metadata = _migrate_pickled_metadata(
+        tmp_path,
+        {
+            "global_quantities.li_3.value": np.array([np.nan, np.nan]),
+            "global_quantities.ip.value": np.array([1.0, 2.0]),
+        },
+    )
+
+    assert "global_quantities.li_3.value" not in metadata
+    assert metadata["global_quantities.ip.value"] == {"min": 1.0, "max": 2.0}
+
+
+def test_metadata_migration_drops_empty_arrays_nested_in_a_dict(tmp_path):
+    metadata = _migrate_pickled_metadata(
+        tmp_path,
+        {"summary": {"li_3": np.array([np.nan]), "ip": np.array([1.0, 2.0])}},
+    )
+
+    assert metadata["summary"] == {"ip": {"min": 1.0, "max": 2.0}}

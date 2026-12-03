@@ -22,11 +22,43 @@ branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
 
+# IMAS "empty" sentinels, copied here so this migration keeps its behaviour even if
+# the application constants move.
+_FLOAT_MISSING_VALUE = -9.0e40
+_INT_MISSING_VALUE = -999999999
+
+_NO_VALID_SAMPLES = object()
+"""Marks an array whose samples are all NaN, +/-inf or IMAS empty."""
+
+
+def _valid_samples_range(value: np.ndarray) -> Any:
+    """Return the min/max of an array, skipping NaN, +/-inf and IMAS empty samples.
+
+    Numeric bounds are floats, as ingest stores them. Non-numeric arrays keep all
+    their samples.
+    """
+    if np.issubdtype(value.dtype, np.integer):
+        valid = value[value != _INT_MISSING_VALUE].astype(float)
+    elif np.issubdtype(value.dtype, np.floating):
+        valid = value[np.isfinite(value) & (value != _FLOAT_MISSING_VALUE)]
+    else:
+        valid = value
+    if valid.size == 0:
+        return _NO_VALID_SAMPLES
+    return {
+        "min": _make_json_serializable(valid.min()),
+        "max": _make_json_serializable(valid.max()),
+    }
+
+
 def _make_json_serializable(value: Any) -> Any:
     """Recursively convert a value to something JSON-serializable.
 
-    Numpy arrays are converted to Range dicts using their min and max values.
+    Numpy arrays are converted to Range dicts using the min and max of their valid
+    samples.
     """
+    if isinstance(value, np.generic):
+        value = value.item()
     if value is None or isinstance(value, (str, bool)):
         return value
     if isinstance(value, (int, float)) and np.isfinite(value):
@@ -34,16 +66,10 @@ def _make_json_serializable(value: Any) -> Any:
     if isinstance(value, (list, tuple)):
         return _make_json_serializable(np.array(value))
     if isinstance(value, dict):
-        return {str(k): _make_json_serializable(v) for k, v in value.items()}
-    # Convert numpy arrays to Range format
-    try:
-        if isinstance(value, np.ndarray) and value.size > 0:
-            return {
-                "min": _make_json_serializable(value.min()),
-                "max": _make_json_serializable(value.max()),
-            }
-    except ImportError:
-        pass
+        serialized = {str(k): _make_json_serializable(v) for k, v in value.items()}
+        return {k: v for k, v in serialized.items() if v is not _NO_VALID_SAMPLES}
+    if isinstance(value, np.ndarray) and value.size > 0:
+        return _valid_samples_range(value)
     return str(value)
 
 
@@ -89,7 +115,11 @@ def upgrade() -> None:
                         )
                     except Exception:
                         unpickled = repr(value)
-                    meta_dict[element] = _make_json_serializable(unpickled)
+                    serialized = _make_json_serializable(unpickled)
+                    if serialized is _NO_VALID_SAMPLES:
+                        # Ingest does not record arrays holding only empty values
+                        continue
+                    meta_dict[element] = serialized
                 else:
                     meta_dict[element] = None
 
