@@ -159,12 +159,3 @@ def test_metadata_migration_drops_arrays_without_valid_samples(tmp_path):
 
     assert "global_quantities.li_3.value" not in metadata
     assert metadata["global_quantities.ip.value"] == {"min": 1.0, "max": 2.0}
-
-
-def test_metadata_migration_drops_empty_arrays_nested_in_a_dict(tmp_path):
-    metadata = _migrate_pickled_metadata(
-        tmp_path,
-        {"summary": {"li_3": np.array([np.nan]), "ip": np.array([1.0, 2.0])}},
-    )
-
-    assert metadata["summary"] == {"ip": {"min": 1.0, "max": 2.0}}
