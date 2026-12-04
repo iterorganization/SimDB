@@ -19,6 +19,17 @@ def _file_data(path) -> FileData:
     )
 
 
+def _hdf5_file_data(imas_dir) -> FileData:
+    return FileData(
+        type="IMAS",
+        uri=SimDBUrl.build(
+            scheme="imas", path="hdf5", host="", query=f"path={imas_dir}"
+        ).encoded_string(),
+        checksum="ignored",
+        datetime=datetime.now(timezone.utc),
+    )
+
+
 def test_expand_directories_http_uses_absolute_paths(tmp_path):
     # HTTP uploads carry the file bytes, so partitions play no role: files keep
     # their absolute local path, namespaced under <uuid>/file/.
@@ -65,14 +76,7 @@ def test_expand_directories_http_keeps_imas_directory(tmp_path):
     (imas_dir / "0001.h5").write_text("d")
     sim_uuid = uuid.uuid4()
 
-    imas_file = FileData(
-        type="IMAS",
-        uri=SimDBUrl.build(
-            scheme="imas", path="hdf5", host="", query=f"path={imas_dir}"
-        ).encoded_string(),
-        checksum="ignored",
-        datetime=datetime.now(timezone.utc),
-    )
+    imas_file = _hdf5_file_data(imas_dir)
 
     result = _expand_directories_http([imas_file], sim_uuid)
 
@@ -92,3 +96,26 @@ def test_expand_directories_http_unpartitioned_file_uses_file_scheme(tmp_path):
 
     _, _, target = result[0]
     assert target == f"{sim_uuid.hex}/file/{str(f).lstrip('/')}"
+
+
+def test_expand_directories_http_sends_only_the_registered_imas_backend(tmp_path):
+    """#169: other backends' data in the same folder must not be uploaded."""
+    imas_dir = tmp_path / "run"
+    imas_dir.mkdir()
+    for name in [
+        "master.h5",
+        "equilibrium.h5",
+        "ids_001.tree",
+        "ids_001.characteristics",
+        "ids_001.datafile",
+        "equilibrium.ids",
+    ]:
+        (imas_dir / name).write_text(name)
+    imas_file = _hdf5_file_data(imas_dir)
+
+    result = _expand_directories_http([imas_file], uuid.uuid4())
+
+    assert sorted(local_path.name for _, local_path, _ in result) == [
+        "equilibrium.h5",
+        "master.h5",
+    ]
