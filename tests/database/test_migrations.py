@@ -5,8 +5,6 @@ from unittest import mock
 
 import numpy as np
 import pytest
-from alembic.operations import Operations
-from alembic.runtime.migration import MigrationContext
 from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, inspect, text
 
@@ -90,21 +88,11 @@ def test_local_db_from_a_newer_simdb_explains_how_to_recover(ask, tmp_path):
     assert str(tmp_path / "backups") in message
 
 
-def _upgrade(engine, target):
-    script = ScriptDirectory.from_config(_alembic_config())
-    with engine.connect() as conn:
-        context = MigrationContext.configure(
-            conn, opts={"fn": lambda rev, _: script._upgrade_revs(target, rev)}
-        )
-        with context.begin_transaction(), Operations.context(context):
-            context.run_migrations()
-
-
 def _migrate_pickled_metadata(tmp_path, values):
     """Store ``values`` as pickled metadata rows the way SimDB did before the
     metadata JSON column, run the remaining migrations and return the result."""
     engine = create_engine(f"sqlite:///{tmp_path / 'sim.db'}")
-    _upgrade(engine, REVISION_BEFORE_METADATA_JSON)
+    run_migrations(engine, REVISION_BEFORE_METADATA_JSON)
     with engine.begin() as conn:
         conn.execute(
             text(
@@ -122,7 +110,7 @@ def _migrate_pickled_metadata(tmp_path, values):
                 {"element": element, "value": pickle.dumps(value)},
             )
 
-    _upgrade(engine, "head")
+    run_migrations(engine)
 
     with engine.connect() as conn:
         stored = conn.execute(text("SELECT metadata FROM simulations")).scalar_one()
@@ -168,3 +156,47 @@ def test_metadata_migration_keeps_string_lists(tmp_path):
     metadata = _migrate_pickled_metadata(tmp_path, {"ids": ["summary", "equilibrium"]})
 
     assert metadata["ids"] == ["summary", "equilibrium"]
+
+
+def test_metadata_migration_drops_nested_arrays_without_valid_samples(tmp_path):
+    metadata = _migrate_pickled_metadata(
+        tmp_path,
+        {"code": {"li_3": np.array([np.nan]), "ip": np.array([1.0, 2.0])}},
+    )
+
+    assert metadata["code"] == {"ip": {"min": 1.0, "max": 2.0}}
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        np.nan,
+        np.inf,
+        -np.inf,
+        np.float64(np.nan),
+        FLOAT_MISSING_VALUE,
+        INT_MISSING_VALUE,
+        np.int32(INT_MISSING_VALUE),
+    ],
+)
+def test_metadata_migration_drops_scalars_without_a_valid_value(tmp_path, value):
+    """Scalars are treated like single-sample arrays."""
+    metadata = _migrate_pickled_metadata(
+        tmp_path, {"global_quantities.li_3.value": value, "ip": 2.5}
+    )
+
+    assert metadata == {"ip": 2.5}
+
+
+def test_metadata_migration_drops_containers_left_without_valid_values(tmp_path):
+    metadata = _migrate_pickled_metadata(
+        tmp_path,
+        {
+            "code": {"li_3": np.nan},
+            "tags": ["kept", np.nan, None],
+            "empty_after_filter": np.array([np.nan], dtype=object),
+            "ip": 2.5,
+        },
+    )
+
+    assert metadata == {"tags": ["kept", None], "ip": 2.5}
