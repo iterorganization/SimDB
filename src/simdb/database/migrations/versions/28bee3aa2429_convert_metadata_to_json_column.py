@@ -32,17 +32,15 @@ _NO_VALID_SAMPLES = object()
 
 
 def _valid_samples_range(value: np.ndarray) -> Any:
-    """Return the min/max of an array, skipping NaN, +/-inf and IMAS empty samples.
+    """Return the min/max of a numeric array, skipping NaN, +/-inf and IMAS empty
+    samples.
 
-    Numeric bounds are floats, as ingest stores them. Non-numeric arrays, such as the
-    list of IDS names, stay lists, as ingest keeps them.
+    Bounds are floats, as ingest stores them.
     """
     if np.issubdtype(value.dtype, np.integer):
         valid = value[value != _INT_MISSING_VALUE].astype(float)
-    elif np.issubdtype(value.dtype, np.floating):
-        valid = value[np.isfinite(value) & (value != _FLOAT_MISSING_VALUE)]
     else:
-        return [_make_json_serializable(v) for v in value.tolist()]
+        valid = value[np.isfinite(value) & (value != _FLOAT_MISSING_VALUE)]
     if valid.size == 0:
         return _NO_VALID_SAMPLES
     return {
@@ -54,8 +52,9 @@ def _valid_samples_range(value: np.ndarray) -> Any:
 def _make_json_serializable(value: Any) -> Any:
     """Recursively convert a value to something JSON-serializable.
 
-    Numpy arrays are converted to Range dicts using the min and max of their valid
-    samples.
+    Numeric numpy arrays are converted to Range dicts using the min and max of their
+    valid samples. Other arrays, such as the list of IDS names, stay lists, as ingest
+    keeps them.
     """
     if isinstance(value, np.generic):
         value = value.item()
@@ -68,7 +67,9 @@ def _make_json_serializable(value: Any) -> Any:
     if isinstance(value, dict):
         return {str(k): _make_json_serializable(v) for k, v in value.items()}
     if isinstance(value, np.ndarray) and value.size > 0:
-        return _valid_samples_range(value)
+        if value.dtype.kind in "iuf":
+            return _valid_samples_range(value)
+        return [_make_json_serializable(v) for v in value.tolist()]
     return str(value)
 
 
