@@ -105,11 +105,12 @@ ITER network), sending large datasets over HTTP is slow and redundant. Use
 simdb simulation push_local SIM_ID
 ```
 
-`push_local` sends only the metadata and the storage paths. The server then
+`push_local` sends only the metadata and the storage paths. If the server
+validates uploads, the command first checks the metadata against the server's
+schemas, and stops without pushing if the metadata fails. The server then
 
-1. validates the metadata against the active schemas,
-2. queues the file copy as a background [Celery task](operate-server/run-celery-workers.md), and
-3. completes the ingestion once the copy finishes.
+1. queues the file copy as a background [Celery task](operate-server/run-celery-workers.md), and
+2. completes the ingestion once the copy finishes.
 
 The command blocks and reports the ingestion state as it changes:
 
@@ -119,17 +120,13 @@ Successfully pushed simulation UUID
 ```
 
 If the server is [configured to validate uploads](operate-server/configure-validation.md),
-it validates the simulation after the ingestion has completed, so the command
-does not wait for it. The validation runs the metadata schemas again and, when
-the server has a [file validator](../explanation/validation.md#file-content-validation)
-such as the IMAS-Validator configured, checks the contents of the output files.
-The outcome is stored with the simulation: its status becomes `passed` or
-`failed`, and the `validation_report` metadata lists every check with its
-result and how many tests passed (see
-[the validation report](../explanation/validation.md#the-validation-report)).
-Read them with `simdb remote REMOTE info SIM_ID`; if the server caches
-responses, the outcome may only show once the cached response expires.
-Watchers of the simulation are emailed when validation fails.
+it then validates the simulation in the background, so the command does not
+wait for it. The server keeps the simulation whatever the outcome, and emails
+its watchers if validation fails. Read the outcome with
+`simdb remote REMOTE info SIM_ID`. The stored
+[validation report](../reference/validation-report.md) lists every check
+with its result. If the server caches responses, the outcome shows only once the
+cached response expires.
 
 ### Configure partitions
 

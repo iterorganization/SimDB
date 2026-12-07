@@ -61,6 +61,8 @@ and runs when the server is set to validate uploads automatically.
   `error_on_fail` enabled, simulations uploaded through the v1.2 API that fail
   are rejected. Uploads through the v1.3 API are validated by a background
   worker after the ingestion has completed, and are kept whatever the outcome
+  of that validation. `simdb simulation push_local` still checks the metadata
+  on the client first, and does not push a simulation whose metadata fails
   (see [Push and pull](../how-to/push-pull.md#push-on-a-shared-file-system)).
 
 The outcome is reflected in the simulation's
@@ -74,63 +76,14 @@ metadata is discarded, and the metadata schemas never see the stored report,
 so re-validating a simulation checks its metadata and not its last result.
 
 `validation_report` is a structured value, so a client can show how many tests
-passed or which rule failed without parsing text. Every level carries `passed`
-and `tests` (`total`, `passed`, `failed`):
+passed or which rule failed without parsing text. Every level, from the whole
+simulation down to a single rule on one IDS, says whether it passed and how
+many tests it ran. See [the validation report reference](../reference/validation-report.md)
+for its fields.
 
-```json
-{
-  "passed": false,
-  "error": null,
-  "tests": {"total": 89559, "passed": 69383, "failed": 20176},
-  "metadata": {"passed": true, "error": null},
-  "files": [
-    {
-      "uri": "imas:hdf5?path=/data/simdb/simulations/.../run",
-      "passed": false,
-      "error": null,
-      "tests": {"total": 89559, "passed": 69383, "failed": 20176},
-      "ids": [
-        {
-          "name": "core_profiles",
-          "occurrence": 0,
-          "passed": false,
-          "tests": {"total": 89559, "passed": 69383, "failed": 20176},
-          "rules": [
-            {
-              "name": "generic/core_profiles.py:validate_zeff",
-              "passed": false,
-              "tests": {"total": 59736, "passed": 40520, "failed": 19216},
-              "message": "Effective charge zeff not consistent with ion square charge and density",
-              "failed_nodes": 159216,
-              "sample_nodes": ["profiles_1d[0]/zeff", "profiles_1d[1]/zeff"]
-            }
-          ]
-        }
-      ]
-    }
-  ]
-}
-```
-
-- The top-level `error` is set, and nothing else is filled in, when the
-  validation could not run at all: for example the file validator is not
-  installed on the worker or the configuration names an unknown one. It names
-  the type of error only, since every user can read the report; the details
-  are in the worker log. This applies to the background validation of a v1.3
-  upload: the simulation is marked failed in that case too, but its watchers
-  are not emailed, since this is a problem for the operator rather than for
-  them. A v1.2 upload or a call to the `validate` endpoint is validated
-  inside the request instead, so the client gets a server error and nothing
-  is stored.
-- `metadata.error` holds the schema violations when the metadata check failed.
-- A file the validator could not open at all has `error` set and no `ids`.
-- A rule is evaluated once per node or time slice it covers, so it has test
-  counts of its own; it `passed` only if every evaluation passed. `message` is
-  the reason of the first failure, `failed_nodes` how many nodes the failures
-  affect and `sample_nodes` a few of them.
-- Rules that did not run, because a rule filter excluded them, are not listed.
-
-The report is part of the simulation's metadata, so the API returns it with
-the rest; `simdb remote info` prints it as a single value. When a background
-validation fails, the email sent to watchers contains the report as text.
-
+When the validation cannot run at all, for example because the file validator
+is not installed, the background validation of a v1.3 upload marks the
+simulation failed and sets the report's `error`. Its watchers are not emailed,
+because this is a problem for the operator rather than for them. A v1.2 upload
+or a call to the `validate` endpoint is validated inside the request instead,
+so the client gets a server error and nothing is stored.

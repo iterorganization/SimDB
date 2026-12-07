@@ -18,23 +18,28 @@ error_on_fail = True
   upload.
 - `error_on_fail` rejects simulations that fail. It requires `auto_validate`.
 
-Uploads through the v1.2 API are validated inside the request, so the response
-carries the result and `error_on_fail` can reject the upload. Uploads through the
-v1.3 API (`simdb simulation push_local`) are validated by a
-[background worker](run-celery-workers.md) after the ingestion has completed, so
-the client does not wait for it and `error_on_fail` does not apply: the
-simulation is kept whatever the outcome. The worker needs the same
-`[validation]` and `[file_validation]` configuration as the server, and the
-`imas-validator` extra installed when the IDS validator is enabled.
+How the upload is validated depends on the command used to push it:
 
-Either way the outcome is stored with the simulation: its status becomes
-`passed` or `failed`, and the `validation_report` metadata holds the result of
-every check, with the number of tests that passed and failed per file, IDS and
-rule (see [the validation report](../../explanation/validation.md#the-validation-report)).
-It can be read back later with `simdb remote REMOTE info SIM_ID` or from the
-simulation's metadata in the API. With a shared response [cache](../../reference/server-configuration.md#cache)
-configured, a result recorded by the worker may only show once the cached
-response for the simulation expires.
+- `simdb simulation push` (v1.2 API) is validated inside the request.
+  `error_on_fail` rejects a simulation that fails. If the file validator cannot
+  run, for example because it is not installed, the request fails with a server
+  error.
+- `simdb simulation push_local` (v1.3 API) is validated by a
+  [background worker](run-celery-workers.md) after the ingestion has completed.
+  `error_on_fail` does not apply, so the server keeps the simulation whatever the
+  outcome. The client still checks the metadata against the server's schemas
+  before it pushes, and stops if the metadata fails.
+
+For `push_local`, give the worker the same `[validation]` and
+`[file_validation]` configuration as the server. When the IDS validator is
+enabled, install the `imas-validator` extra on the worker too.
+
+To read the outcome, run `simdb remote REMOTE info SIM_ID`. To find simulations
+that failed, run `simdb remote REMOTE query status=failed`. The
+[validation report reference](../../reference/validation-report.md) lists what
+the stored report contains. If the server has a shared response
+[cache](../../reference/server-configuration.md#cache), a result recorded by the
+worker shows only once the cached response for the simulation expires.
 
 ## Require metadata
 
@@ -74,8 +79,12 @@ IDSs. Generic rules that apply to every IDS are not selected by an IDS filter.
 A filter that matches no rule makes the validation pass with zero tests: the
 stored report has `"tests": {"total": 0, ...}`.
 
-Validating a large dataset takes minutes: the validator loads every IDS and
-evaluates the rules on each time slice.
+Validating a large dataset takes minutes, because the validator loads every
+IDS and evaluates the rules on each time slice. A worker validates each output
+file in turn and cannot stop part-way through one. Set the worker's
+[`task_soft_time_limit`](../../reference/server-configuration.md#celery) well
+above the time needed to validate all the outputs of a simulation. Files that
+have not been started a minute before the limit are recorded as not validated.
 
 See the
 [file validation options](../../reference/server-configuration.md#file_validation)
