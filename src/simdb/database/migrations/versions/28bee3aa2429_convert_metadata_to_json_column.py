@@ -75,7 +75,7 @@ def _make_json_serializable(value: Any) -> Any:
             return _valid_samples_range(value)
         items = (_make_json_serializable(v) for v in value.tolist())
         kept = [v for v in items if v is not _NO_VALID_VALUE]
-        return kept if kept else _NO_VALID_VALUE
+        return kept or _NO_VALID_VALUE
     return str(value)
 
 
