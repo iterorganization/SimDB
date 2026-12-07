@@ -1,9 +1,18 @@
 import json
+from pathlib import Path
+from traceback import StackSummary
 from types import SimpleNamespace
 from unittest import mock
 
+import imas
 import numpy as np
 import pytest
+from imas_validator.rules.data import IDSValidationRule
+from imas_validator.validate.result import (
+    IDSValidationResult,
+    IDSValidationResultCollection,
+)
+from imas_validator.validate_options import ValidateOptions
 
 from simdb.cli.manifest import Manifest
 from simdb.config import Config
@@ -24,52 +33,119 @@ from simdb.validation.validator import Validator
 URI = "imas:hdf5?path=/data/run"
 
 
+RULESET = "simdb_test"
+
+RULES = """\
+@validator("core_profiles")
+def validate_zeff(ids):
+    for profiles_1d in ids.profiles_1d:
+        assert profiles_1d.zeff >= 1, "zeff below 1"
+
+
+@validator("core_profiles")
+def validate_missing(ids):
+    {}["zeff"]
+"""
+
+
+@pytest.fixture
+def rule_dir(tmp_path):
+    """A ruleset of our own, so the outcome does not depend on the bundled rules."""
+    ruleset = tmp_path / "rules" / RULESET
+    ruleset.mkdir(parents=True)
+    (ruleset / "core_profiles.py").write_text(RULES)
+    return ruleset.parent
+
+
+@pytest.fixture
+def dataset(tmp_path):
+    """A core_profiles IDS whose zeff is below 1 at one node of the second slice."""
+    path = tmp_path / "run"
+    with imas.DBEntry(f"imas:hdf5?path={path}", "w") as entry:
+        core_profiles = entry.factory.core_profiles()
+        core_profiles.ids_properties.homogeneous_time = 1
+        core_profiles.time = [0.0, 1.0]
+        core_profiles.profiles_1d.resize(2)
+        for profiles_1d, zeff in zip(
+            core_profiles.profiles_1d, ([1.5, 1.5], [1.5, 0.5])
+        ):
+            profiles_1d.grid.rho_tor_norm = [0.0, 1.0]
+            profiles_1d.zeff = zeff
+        entry.put(core_profiles)
+    return path
+
+
+@pytest.mark.parametrize(
+    "uri",
+    ["imas:hdf5?path={}", "imas://uda.example.org:3090/uda?path={}&backend=hdf5"],
+    ids=["local", "remote"],
+)
+def test_ids_validator_reports_each_rule_of_the_local_dataset(rule_dir, dataset, uri):
+    uri = uri.format(dataset)
+    validator = IdsValidator()
+    options = validator.configure(
+        {
+            "rulesets": RULESET,
+            "extra_rule_dirs": str(rule_dir),
+            "bundled_ruleset": False,
+            "apply_generic": False,
+        }
+    )
+
+    report = validator.validate_uri(SimDBUrl(uri), options)
+
+    zeff = RuleReport(
+        f"{RULESET}/core_profiles.py:validate_zeff",
+        ValidationCounts(1, 1),
+        message="zeff below 1",
+        failed_nodes=1,
+        sample_nodes=["profiles_1d[1]/zeff"],
+    )
+    # A rule that raised has no message of its own, so the exception is the reason.
+    missing = RuleReport(
+        f"{RULESET}/core_profiles.py:validate_missing",
+        ValidationCounts(0, 1),
+        message="KeyError: 'zeff'",
+    )
+    assert report == FileReport(
+        uri=uri, ids=[IdsReport("core_profiles", 0, [zeff, missing])]
+    )
+    assert f"FAILED {missing.name}: KeyError: 'zeff'" in report.text
+
+
 def _rule_result(name, ids, success, msg="", nodes=(), exc=None):
     """An IDSValidationResult as the validator's ResultCollector builds it.
 
-    ``assert_`` records the rule's message with ``exc=None``; a rule that raised
-    is recorded by ``add_error_result`` with an empty message and the exception
-    in ``exc``. Occurrences are numpy integers. IDS None is a rule that failed
-    before it was bound to an IDS.
+    IDS None is a rule that failed before it was bound to an IDS, which a real
+    dataset does not readily produce.
     """
+
+    def rule(ids):
+        pass
+
+    rule.__name__ = name
     key = (ids, np.int32(0))
-    return SimpleNamespace(
+    return IDSValidationResult(
         success=success,
         msg=msg,
-        rule=SimpleNamespace(name=name),
+        rule=IDSValidationRule(Path(RULESET, "rules.py"), rule, ids or "pf_active"),
         idss=[] if ids is None else [key],
+        tb=StackSummary(),
         nodes_dict={} if ids is None else {key: set(nodes)},
         exc=exc,
     )
 
 
 def _file_report(*results):
-    return ids_validator._file_report(URI, SimpleNamespace(results=list(results)))
-
-
-@pytest.fixture
-def imas_validator():
-    """Stand in for the imas-validator package, whether or not it is installed."""
-    with mock.patch.object(
-        ids_validator, "imas_validator_available", True
-    ), mock.patch.object(ids_validator, "validate", create=True) as validate:
-        validate.return_value = SimpleNamespace(
-            results=[_rule_result("rule_a", "pf_active", True)]
-        )
-        yield validate
-
-
-@pytest.mark.parametrize(
-    "uri",
-    [URI, "imas://uda.example.org:3090/uda?path=/data/run&backend=hdf5"],
-    ids=["local", "remote"],
-)
-def test_ids_validator_validates_the_local_dataset(imas_validator, uri):
-    report = IdsValidator().validate_uri(SimDBUrl(uri), "options")
-
-    rule = RuleReport("rule_a", ValidationCounts(1, 0))
-    assert report == FileReport(uri=uri, ids=[IdsReport("pf_active", 0, [rule])])
-    imas_validator.assert_called_once_with(imas_uri=URI, validate_options="options")
+    return ids_validator._file_report(
+        URI,
+        IDSValidationResultCollection(
+            results=list(results),
+            coverage_dict={},
+            validate_options=ValidateOptions(),
+            imas_uri=URI,
+        ),
+    )
 
 
 def test_file_report_groups_results_per_ids_and_rule():
@@ -87,31 +163,17 @@ def test_file_report_groups_results_per_ids_and_rule():
     core_profiles, equilibrium = report.ids
     assert type(core_profiles.occurrence) is int
     assert (core_profiles.name, core_profiles.occurrence) == ("core_profiles", 0)
-    zeff = next(rule for rule in core_profiles.rules if rule.name == "validate_zeff")
+    zeff = next(
+        rule for rule in core_profiles.rules if rule.name.endswith(":validate_zeff")
+    )
     assert (zeff.tests, zeff.message) == (ValidationCounts(1, 1), "zeff bad")
     assert zeff.failed_nodes == 12
     assert len(zeff.sample_nodes) == ids_validator.NODES_SHOWN
     assert set(zeff.sample_nodes) < set(nodes)
-    empty = next(rule for rule in equilibrium.rules if rule.name == "validate_empty")
-    assert (empty.passed, empty.failed_nodes, empty.sample_nodes) == (False, 0, [])
-
-
-@pytest.mark.parametrize(
-    "msg, message",
-    [("", "KeyError: 'zeff'"), ("bad zeff", "bad zeff")],
-    ids=["exception", "rule-message"],
-)
-def test_file_report_explains_a_failed_rule(msg, message):
-    """A rule that raised has no message, so the exception is the reason."""
-    report = _file_report(
-        _rule_result("rule_a", "pf_active", True),
-        _rule_result("rule_a", "pf_active", False, msg, exc=KeyError("zeff")),
+    empty = next(
+        rule for rule in equilibrium.rules if rule.name.endswith(":validate_empty")
     )
-
-    (rule,) = report.ids[0].rules
-    assert rule.passed is False
-    assert rule.message == message
-    assert f"FAILED rule_a: {message}" in report.text
+    assert (empty.passed, empty.failed_nodes, empty.sample_nodes) == (False, 0, [])
 
 
 def test_file_report_fails_the_file_for_a_failure_without_an_ids():
@@ -122,7 +184,7 @@ def test_file_report_fails_the_file_for_a_failure_without_an_ids():
     report = _file_report(_rule_result("rule_a", "pf_active", True), unbound)
 
     assert report.passed is False
-    assert report.error == "rule_x: IndexError: out of range"
+    assert report.error == f"{RULESET}/rules.py:rule_x: IndexError: out of range"
     assert [(ids.name, ids.passed) for ids in report.ids] == [("pf_active", True)]
 
 
