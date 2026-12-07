@@ -4,7 +4,6 @@ import gzip
 import hashlib
 import io
 import itertools
-import json
 import os
 import pickle
 import shutil
@@ -35,29 +34,67 @@ import appdirs
 import click
 import requests
 from netCDF4 import Dataset
+from pydantic import BaseModel, ValidationError
 from requests.auth import AuthBase
-from rich.progress import (
-    BarColumn,
-    DownloadColumn,
-    Progress,
-    TextColumn,
-    TimeRemainingColumn,
-    TransferSpeedColumn,
-)
 from semantic_version import Version
 
-from simdb.checksum import CHECKSUM_ALGORITHM, READ_CHUNK_SIZE, hash_file
+import simdb
+from simdb.checksum import (
+    CHECKSUM_ALGORITHM,
+    READ_CHUNK_SIZE,
+    checksums_match,
+    format_checksum,
+    hash_file,
+)
 from simdb.cli.resumable_upload import resumable_upload
+from simdb.cli.transfer_progress import (
+    ProgressStyle,
+    TransferProgress,
+    progress_style_from_config,
+)
 from simdb.config import Config
 from simdb.database.models import Simulation
 from simdb.enums import IngestionStatus
 from simdb.imas.utils import SimDBUrl, imas_backend_for_directory, imas_files
-from simdb.json import CustomDecoder, CustomEncoder
-from simdb.remote import CLIENT_API_VERSIONS, APIConstants
+from simdb.remote import CLIENT_API_VERSIONS
 from simdb.remote.models import (
+    ChunkInfo,
     FileData,
+    FileGetDataResponse,
+    FileRegistrationData,
+    FileRegistrationItem,
+    FileUploadData,
+    ImasDataQueryParams,
+    ImasDataResponse,
+    IndexResponse,
+    MetadataDataList,
+    MetadataDeleteData,
+    MetadataDeleteResponse,
+    MetadataPatchData,
+    MetadataValue,
+    PaginatedResponse,
+    PaginationData,
+    SimulationData,
     SimulationDataResponse,
+    SimulationDeleteResponse,
+    SimulationListItem,
+    SimulationPatchResponse,
     SimulationPostData,
+    SimulationStatusResponse,
+    SimulationTraceData,
+    StagingDirectoryResponse,
+    StatusPatchData,
+    TokenResponse,
+    UploadOptions,
+    ValidationResult,
+    ValidationSchemaList,
+    WatcherData,
+    WatcherDeleteRequest,
+    WatcherDeleteResponse,
+    WatcherGetResponse,
+    WatcherPostRequest,
+    WatcherPostResponse,
+    coerce_ids_list,
 )
 
 from .manifest import DataType
@@ -82,6 +119,37 @@ class FailedConnection(APIError):
 
 class RemoteError(APIError):
     pass
+
+
+def _version_mismatch_hint(api: Any) -> str:
+    """
+    Advise on a remote whose major SimDB version differs from that of this client.
+
+    @param api: the RemoteAPI the failing request was made with, if any.
+    @return: the advice, or an empty string if the major versions agree or either
+             version is unknown.
+    """
+    server_version = getattr(api, "server_version", None)
+    try:
+        client_version = Version.coerce(simdb.__version__)
+    except ValueError:
+        return ""
+    if (
+        not isinstance(server_version, Version)
+        or server_version.major == client_version.major
+    ):
+        return ""
+    return (
+        f"\n\nThe remote runs SimDB {server_version}, which might not be "
+        f"compatible with this SimDB {simdb.__version__} client. You may need to "
+        f"use a SimDB {server_version.major}.x client with this remote."
+    )
+
+
+def _with_version_hint(message: str, args: Tuple) -> str:
+    """Append the version mismatch hint to *message*, unless it already has it."""
+    hint = _version_mismatch_hint(args[0] if args else None)
+    return message if hint in message else message + hint
 
 
 def try_request(func: Callable) -> Callable:
@@ -114,6 +182,25 @@ Invalid JSON returned from request endpoint
 This might indicate an invalid SimDB URL or the existence of a firewall.
                 """
             ) from None
+        except ValidationError as ex:
+            if any(error["type"] == "json_invalid" for error in ex.errors()):
+                raise FailedConnection(
+                    """\
+Invalid JSON returned from request endpoint
+
+This might indicate an invalid SimDB URL or the existence of a firewall.
+                    """
+                ) from None
+            raise RemoteError(
+                _with_version_hint(
+                    f"Unexpected data exchanged with the remote:\n{ex}", args
+                )
+            ) from None
+        except RemoteError as ex:
+            # The remote rejecting a request it cannot validate.
+            if "validation error" not in str(ex).lower():
+                raise
+            raise RemoteError(_with_version_hint(str(ex), args)) from None
 
     return wrapped_func
 
@@ -247,6 +334,23 @@ def select_api_version(
     return max(common_versions, key=lambda v: Version.coerce(v.lstrip("v")))
 
 
+RequestData = Optional[BaseModel]
+"""Body of a request, described by the pydantic model of the endpoint."""
+
+
+def serialise_request_data(data: RequestData) -> Union[str, Dict]:
+    """
+    Serialise the body of a request to JSON.
+
+    @param data: the request body as the pydantic model of the endpoint, or None
+                 for a request without a body.
+    @return: the JSON encoded body, or an empty dict if there is no body.
+    """
+    if data is None:
+        return {}
+    return data.model_dump_json()
+
+
 def check_return(res: "requests.Response") -> None:
     if res.status_code != 200:
         try:
@@ -257,6 +361,47 @@ def check_return(res: "requests.Response") -> None:
             raise RemoteError(data["error"])
         else:
             res.raise_for_status()
+
+
+def _pagination_headers(limit: int, page: int = 1) -> Dict[str, str]:
+    """
+    Return the pagination request headers, leaving out the server side defaults.
+    """
+    pagination = PaginationData.model_validate({"limit": limit, "page": page})
+    return {
+        name: str(value)
+        for name, value in pagination.model_dump(
+            by_alias=True, exclude_defaults=True
+        ).items()
+    }
+
+
+def _meta_list(value: Any) -> List[Any]:
+    """
+    Return an IDS metadata value as the list of names the files endpoint expects.
+    """
+    value = coerce_ids_list(value)
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple)):
+        return list(value)
+    return [value]
+
+
+def _simulation_from_list_item(item: SimulationListItem) -> "Simulation":
+    """
+    Build a Simulation from the summary returned by the simulation list endpoint.
+    """
+    return Simulation.from_data_model(
+        SimulationData.model_validate(
+            {
+                "uuid": item.uuid,
+                "alias": item.alias,
+                "datetime": item.datetime,
+                "metadata": item.metadata,
+            }
+        )
+    )
 
 
 def _get_paths(file: "File") -> Iterable[Path]:
@@ -324,7 +469,7 @@ def _file_data_for_partition(
     new_uri = SimDBUrl.build(scheme=partition, path=partition_path.as_posix())
     update: Dict[str, Any] = {
         "uri": new_uri.encoded_string(),
-        "checksum": hash_file(source),
+        "checksum": format_checksum(hash_file(source)),
     }
     if not keep_uuid:
         update["uuid"] = uuid.uuid1()
@@ -445,28 +590,28 @@ def _make_http_entry(
     )
 
 
-def _compute_checksums(files: List[Tuple[FileData, Path, str]]) -> None:
+def _compute_checksums(
+    files: List[Tuple[FileData, Path, str]],
+) -> None:
     """Compute and store the SHA-1 checksum of each file, reporting progress.
 
     Hashing reads every file in full and is the main delay before the upload
-    starts, so surface it with a byte-level progress bar (mirroring the upload
-    bars). The computed checksum is stored as the catalog checksum.
+    starts, so surface it with a single progress row counting files (aligned
+    with the upload bars shown next). The computed checksum is stored as the
+    catalog checksum.
     """
-    total_bytes = sum(local_path.stat().st_size for _, local_path, _ in files)
-    with Progress(
-        TextColumn("[bold blue]{task.description}"),
-        BarColumn(),
-        DownloadColumn(),
-        TransferSpeedColumn(),
-        TimeRemainingColumn(),
+    names = [local_path.name for _, local_path, _ in files]
+    sizes = [local_path.stat().st_size for _, local_path, _ in files]
+    # Only the overall row: the files are listed once, by the upload step.
+    with TransferProgress(
+        names, ProgressStyle.COMPACT, "Checksums", show_files=False
     ) as progress:
-        task = progress.add_task("Calculating checksums", total=total_bytes)
-        for file_data, local_path, _target in files:
-            progress.update(task, description=f"Hashing {local_path.name}")
-            file_data.checksum = hash_file(
-                local_path, progress=lambda n: progress.advance(task, n)
+        for index, (file_data, local_path, _target) in enumerate(files):
+            progress.start_file(index, sizes[index])
+            file_data.checksum = format_checksum(
+                hash_file(local_path, progress=progress.advance_file)
             )
-        progress.update(task, description="Calculated checksums")
+            progress.finish_file()
 
 
 class RemoteAPI:
@@ -501,6 +646,7 @@ class RemoteAPI:
                           username and password are not provided.
         """
         self._config: Config = config
+        self._progress_style = progress_style_from_config(config)
         if not remote:
             remote = config.default_remote
         if not remote:
@@ -701,6 +847,7 @@ class RemoteAPI:
         headers: Optional[Dict] = None,
         authenticate: Optional[bool] = True,
         stream: Optional[bool] = False,
+        base_url: Optional[str] = None,
     ) -> "requests.Response":
         """
         Perform an HTTP GET request.
@@ -711,17 +858,20 @@ class RemoteAPI:
         :param authenticate: True if we should send authentication headers with
             the request.
         :param stream: True to enable streaming.
+        :param base_url: the base URL to resolve the request against, defaulting
+            to the API version the current request targets.
         """
 
         params = params if params is not None else {}
         headers = headers if headers is not None else {}
         headers["Accept-encoding"] = "gzip"
         headers["User-Agent"] = "it_script_basic"
+        request_url = (base_url if base_url is not None else self._api_url) + url
 
         # Get token api expected basic auth in request
         if authenticate and self._server_auth != "None":
             res = requests.get(
-                self._api_url + url,
+                request_url,
                 params=params,
                 auth=self._get_auth(),
                 headers=headers,
@@ -730,7 +880,7 @@ class RemoteAPI:
             )
         else:
             res = requests.get(
-                self._api_url + url,
+                request_url,
                 params=params,
                 headers=headers,
                 cookies=self._cookies,
@@ -740,49 +890,24 @@ class RemoteAPI:
         check_return(res)
         return res
 
-    def get_root(
-        self,
-        headers: Optional[Dict] = None,
-        stream: bool = False,
-    ) -> "requests.Response":
-        """
-        Perform an HTTP GET request to the server root endpoint.
-
-        @param headers: additional headers to send with the request.
-        @param stream: True to enable streaming.
-        @return:
-        """
-
-        headers = headers or {}
-        headers["Accept-encoding"] = "gzip"
-        headers["User-Agent"] = "it_script_basic"
-
-        res = requests.get(
-            self._url,
-            headers=headers,
-            cookies=self._cookies,
-            stream=stream,
-        )
-        check_return(res)
-        return res
-
-    def put(self, url: str, data: Dict, **kwargs) -> "requests.Response":
+    def put(self, url: str, data: RequestData, **kwargs) -> "requests.Response":
         """
         Perform an HTTP PUT request.
 
         @param url: the URL of the request.
-        @param data: the PUT data to send.
+        @param data: the PUT data to send, as the pydantic model of the endpoint.
         @param kwargs: any additional keyword arguments to add to the request.
         @return:
         """
 
         headers = {"Content-type": "application/json"}
         headers["User-Agent"] = "it_script_basic"
+        put_data = serialise_request_data(data)
 
         if self._server_auth != "None":
             res = requests.put(
                 self._api_url + url,
-                data=json.dumps(data, cls=CustomEncoder),
+                data=put_data,
                 headers=headers,
                 auth=self._get_auth(),
                 cookies=self._cookies,
@@ -791,7 +916,7 @@ class RemoteAPI:
         else:
             res = requests.put(
                 self._api_url + url,
-                data=json.dumps(data, cls=CustomEncoder),
+                data=put_data,
                 headers=headers,
                 cookies=self._cookies,
                 **kwargs,
@@ -800,12 +925,12 @@ class RemoteAPI:
         check_return(res)
         return res
 
-    def post(self, url: str, data: Dict, **kwargs) -> "requests.Response":
+    def post(self, url: str, data: RequestData, **kwargs) -> "requests.Response":
         """
         Perform an HTTP POST request.
 
         @param url: the URL of the request.
-        @param data: the POST data to send.
+        @param data: the POST data to send, as the pydantic model of the endpoint.
         @param kwargs: any additional keyword arguments to add to the request.
         @return:
         """
@@ -816,7 +941,7 @@ class RemoteAPI:
             headers = {}
         else:
             headers = {"Content-type": "application/json"}
-        post_data = json.dumps(data, cls=CustomEncoder, indent=2) if data else {}
+        post_data = serialise_request_data(data)
         headers["User-Agent"] = "it_script_basic"
 
         # Compress the data if it is larger than 2 MB and the URL is for simulations
@@ -853,23 +978,24 @@ class RemoteAPI:
         check_return(res)
         return res
 
-    def patch(self, url: str, data: Dict, **kwargs) -> "requests.Response":
+    def patch(self, url: str, data: RequestData, **kwargs) -> "requests.Response":
         """
         Perform an HTTP PATCH request.
 
         @param url: the URL of the request.
-        @param data: the PATCH data to send.
+        @param data: the PATCH data to send, as the pydantic model of the endpoint.
         @param kwargs: any additional keyword arguments to add to the request.
         @return:
         """
 
         headers = {"Content-type": "application/json"}
         headers["User-Agent"] = "it_script_basic"
+        patch_data = serialise_request_data(data)
 
         if self._server_auth != "None":
             res = requests.patch(
                 self._api_url + url,
-                data=json.dumps(data, cls=CustomEncoder),
+                data=patch_data,
                 headers=headers,
                 auth=self._get_auth(),
                 cookies=self._cookies,
@@ -878,7 +1004,7 @@ class RemoteAPI:
         else:
             res = requests.patch(
                 self._api_url + url,
-                data=json.dumps(data, cls=CustomEncoder),
+                data=patch_data,
                 headers=headers,
                 cookies=self._cookies,
                 **kwargs,
@@ -887,23 +1013,24 @@ class RemoteAPI:
         check_return(res)
         return res
 
-    def delete(self, url: str, data: Dict[Any, Any], **kwargs) -> "requests.Response":
+    def delete(self, url: str, data: RequestData, **kwargs) -> "requests.Response":
         """
         Perform an HTTP DELETE request.
 
         @param url: the URL of the request.
-        @param data: the DELETE data to send.
+        @param data: the DELETE data to send, as the pydantic model of the endpoint.
         @param kwargs: any additional keyword arguments to add to the request.
         @return:
         """
 
         headers = {"Content-type": "application/json"}
         headers["User-Agent"] = "it_script_basic"
+        delete_data = serialise_request_data(data)
 
         if self._server_auth != "None":
             res = requests.delete(
                 self._api_url + url,
-                data=json.dumps(data, cls=CustomEncoder),
+                data=delete_data,
                 headers=headers,
                 auth=self._get_auth(),
                 cookies=self._cookies,
@@ -912,7 +1039,7 @@ class RemoteAPI:
         else:
             res = requests.delete(
                 self._api_url + url,
-                data=json.dumps(data, cls=CustomEncoder),
+                data=delete_data,
                 headers=headers,
                 cookies=self._cookies,
                 **kwargs,
@@ -923,54 +1050,55 @@ class RemoteAPI:
     def has_url(self) -> bool:
         return bool(self._url)
 
+    @try_request
+    def _get_index(self, base_url: Optional[str] = None) -> IndexResponse:
+        """
+        Return the index of an endpoint.
+
+        @param base_url: the base URL of the index to read, defaulting to the index
+                         of the API version the current request targets.
+        """
+        res = self.get("", authenticate=False, base_url=base_url)
+        return IndexResponse.model_validate_json(res.content)
+
     @versioned_method("v1.2", "v1.3")
     @try_request
     def get_token(self) -> str:
         res = self.get("token")
-        data = res.json()
-        return data["token"]
+        return TokenResponse.model_validate_json(res.content).token
 
     @versioned_method("v1.2", "v1.3")
-    @try_request
     def get_endpoints(self) -> List[str]:
-        res = self.get("", authenticate=False)
-        data = res.json()
-        return data["endpoints"]
+        return self._get_index().endpoints
 
     @versioned_method("v1.2", "v1.3")
-    @try_request
     def get_server_authentication(self) -> Optional[str]:
-        res = self.get("", authenticate=False)
-        data = res.json()
-        return data.get("authentication")
+        return self._get_index().authentication
 
     @versioned_method("v1.2", "v1.3")
-    @try_request
     def get_server_version(self) -> str:
-        try:
-            res = self.get_root().json()
-            if (server_version := res.get("server_version")) is not None:
-                return server_version
-        except Exception:
-            pass
-        data = self.get("", authenticate=False).json()
-        return data["server_version"]
+        # The server root is the primary source; remotes that predate the move of
+        # the server version off the versioned API index still report it there.
+        version = self._get_index(base_url=self._base_url).server_version
+        if version is None:
+            version = self._get_index().server_version
+        if version is None:
+            raise RemoteError(
+                f"Remote '{self._remote}' did not report a server version."
+            )
+        return version
 
     @versioned_method("v1.2", "v1.3")
     @try_request
     def get_validation_schemas(self) -> List[Dict]:
         res = self.get("validation_schema")
-        return res.json()
+        return ValidationSchemaList.model_validate_json(res.content).root
 
     @versioned_method("v1.2", "v1.3")
     @try_request
-    def get_upload_options(self) -> Dict[str, Any]:
-        try:
-            res = self.get("upload_options")
-            return res.json()
-        except FailedConnection:
-            # old remotes may not provide this endpoint
-            return {}
+    def get_upload_options(self) -> UploadOptions:
+        res = self.get("upload_options")
+        return UploadOptions.model_validate_json(res.content)
 
     @versioned_method("v1.2", "v1.3")
     @try_request
@@ -978,30 +1106,31 @@ class RemoteAPI:
         self, meta: Optional[List[str]] = None, limit: int = 0
     ) -> List["Simulation"]:
         args = "?" + "&".join(meta) if meta else ""
-        headers = {"simdb-result-limit": str(limit)}
+        headers = _pagination_headers(limit)
         res = self.get("simulations" + args, headers=headers)
-        data = res.json(cls=CustomDecoder)
-        return [Simulation.from_data(sim) for sim in data["results"]]
+        data = PaginatedResponse[SimulationListItem].model_validate_json(res.content)
+        return [_simulation_from_list_item(sim) for sim in data.results]
 
     @versioned_method("v1.2", "v1.3")
     @try_request
     def get_simulation(self, sim_id: str) -> "Simulation":
-        return Simulation.from_data(self._get_simulation_json(sim_id))
+        return Simulation.from_data_model(self._get_simulation_response(sim_id))
 
     @versioned_method("v1.2", "v1.3")
     @try_request
     def get_simulation_with_refs(self, sim_id: str) -> SimulationDataResponse:
         """Like get_simulation, but keeps the parent and child references."""
-        return SimulationDataResponse.model_validate(self._get_simulation_json(sim_id))
+        return self._get_simulation_response(sim_id)
 
-    def _get_simulation_json(self, sim_id: str) -> Dict:
-        return self.get("simulation/" + sim_id).json(cls=CustomDecoder)
+    def _get_simulation_response(self, sim_id: str) -> SimulationDataResponse:
+        res = self.get("simulation/" + sim_id)
+        return SimulationDataResponse.model_validate_json(res.content)
 
     @versioned_method("v1.2", "v1.3")
     @try_request
-    def trace_simulation(self, sim_id: str) -> dict:
+    def trace_simulation(self, sim_id: str) -> SimulationTraceData:
         res = self.get("trace/" + sim_id)
-        return res.json(cls=CustomDecoder)
+        return SimulationTraceData.model_validate_json(res.content)
 
     @versioned_method("v1.2", "v1.3")
     @try_request
@@ -1013,92 +1142,108 @@ class RemoteAPI:
             (key, value) = item.split("=")
             params[key].append(value)
         args = "?" + "&".join(meta) if meta else ""
-        headers = {
-            APIConstants.LIMIT_HEADER: str(limit),
-            APIConstants.PAGE_HEADER: str(1),
-        }
+        headers = _pagination_headers(limit, page=1)
         res = self.get("simulations" + args, params, headers=headers)
-        data = res.json(cls=CustomDecoder)
-        return [Simulation.from_data(sim) for sim in data["results"]]
+        data = PaginatedResponse[SimulationListItem].model_validate_json(res.content)
+        return [_simulation_from_list_item(sim) for sim in data.results]
 
     @versioned_method("v1.2", "v1.3")
     @try_request
-    def delete_simulation(self, sim_id: str) -> Dict:
-        res = self.delete("simulation/" + sim_id, {})
-        return res.json()
+    def delete_simulation(self, sim_id: str) -> SimulationDeleteResponse:
+        res = self.delete("simulation/" + sim_id, None)
+        return SimulationDeleteResponse.model_validate_json(res.content)
 
     @versioned_method("v1.2", "v1.3")
     @try_request
     def update_simulation(self, sim_id: str, update_type: "Simulation.Status") -> None:
-        self.patch("simulation/" + sim_id, {"status": update_type.value})
+        res = self.patch(
+            "simulation/" + sim_id, StatusPatchData(status=update_type.value)
+        )
+        SimulationPatchResponse.model_validate_json(res.content)
 
     @versioned_method("v1.2", "v1.3")
     @try_request
     def validate_simulation(self, sim_id: str) -> Tuple[bool, str]:
-        res = self.post("validate/" + sim_id, {})
-        data = res.json()
-        if data["passed"]:
+        res = self.post("validate/" + sim_id, None)
+        result = ValidationResult.model_validate_json(res.content)
+        if result.passed:
             return True, ""
         else:
-            return False, data["error"]
+            return False, result.error or ""
 
     @versioned_method("v1.2", "v1.3")
     @try_request
     def add_watcher(
-        self, sim_id: str, user: str, email: str, notification: "Watcher.Notification"
+        self,
+        sim_id: str,
+        user: Optional[str],
+        email: Optional[str],
+        notification: "Watcher.Notification",
     ) -> None:
-        self.post(
+        res = self.post(
             "watchers/" + sim_id,
-            {"user": user, "email": email, "notification": notification.name},
+            WatcherPostRequest(user=user, email=email, notification=notification.name),
         )
+        WatcherPostResponse.model_validate_json(res.content)
 
     @versioned_method("v1.2", "v1.3")
     @try_request
-    def remove_watcher(self, sim_id: str, user: str) -> None:
-        self.delete("watchers/" + sim_id, {"user": user})
+    def remove_watcher(self, sim_id: str, user: Optional[str]) -> None:
+        res = self.delete("watchers/" + sim_id, WatcherDeleteRequest(user=user))
+        WatcherDeleteResponse.model_validate_json(res.content)
 
     @versioned_method("v1.2", "v1.3")
     @try_request
-    def list_watchers(self, sim_id: str) -> List[Tuple]:
+    def list_watchers(self, sim_id: str) -> List[WatcherData]:
         res = self.get("watchers/" + sim_id)
-        return [(d["username"], d["email"], d["notification"]) for d in res.json()]
+        return WatcherGetResponse.model_validate_json(res.content).root
 
     @versioned_method("v1.2", "v1.3")
     @try_request
     def set_metadata(
         self, sim_id: str, key: str, value: Union[str, uuid.UUID, int, float]
-    ) -> List[str]:
-        res = self.patch("simulation/metadata/" + sim_id, {"key": key, "value": value})
-        return [data["value"] for data in res.json()]
+    ) -> List[MetadataValue]:
+        """
+        Set a metadata value on the remote, returning the values it replaced.
+        """
+        res = self.patch(
+            "simulation/metadata/" + sim_id,
+            MetadataPatchData(key=key, value=str(value)),
+        )
+        return [
+            meta.value
+            for meta in MetadataDataList.model_validate_json(res.content).root
+        ]
 
     @versioned_method("v1.2", "v1.3")
     @try_request
-    def delete_metadata(self, sim_id: str, key: str) -> List[str]:
-        res = self.delete("simulation/metadata/" + sim_id, {"key": key})
-        return [data["value"] for data in res.json()]
+    def delete_metadata(self, sim_id: str, key: str) -> None:
+        res = self.delete("simulation/metadata/" + sim_id, MetadataDeleteData(key=key))
+        MetadataDeleteResponse.model_validate_json(res.content)
 
     @versioned_method("v1.3")
     @try_request
     def get_simulation_data(
         self, sim_id: str, path: str, dd_version: Optional[str] = None
-    ) -> Dict[str, Any]:
-        params = {"path": path}
-        if dd_version is not None:
-            params["dd_version"] = dd_version
-        res = self.get(f"simulation/{sim_id}/data", params=params)
-        return res.json()
+    ) -> ImasDataResponse:
+        query = ImasDataQueryParams(path=path, dd_version=dd_version)
+        res = self.get(
+            f"simulation/{sim_id}/data",
+            params=query.model_dump(exclude_none=True),
+        )
+        return ImasDataResponse.model_validate_json(res.content)
 
     @try_request
-    def get_directory(self) -> str:
+    def get_directory(self) -> Path:
         res = self.get("staging_dir")
-        return res.json()["staging_dir"]
+        return StagingDirectoryResponse.model_validate_json(res.content).staging_dir
 
     def _push_file(
         self,
         path: Path,
         uuid: uuid.UUID,
         file_type: str,
-        sim_data: Dict[str, Any],
+        sim_data: SimulationData,
         chunk_size: int,
         type: DataType,
     ):
@@ -1117,18 +1262,18 @@ class RemoteAPI:
         if type == DataType.FILE:
             self.post(
                 "files",
-                data={
-                    "simulation": sim_data,
-                    "obj_type": DataType.FILE,
-                    "files": [
-                        {
-                            "chunks": num_chunks,
-                            "file_type": file_type,
-                            "file_uuid": uuid.hex,
-                            "ids_list": None,
-                        }
+                data=FileRegistrationData(
+                    simulation=sim_data,
+                    obj_type=DataType.FILE,
+                    files=[
+                        FileRegistrationItem(
+                            chunks=num_chunks,
+                            file_type=file_type,
+                            file_uuid=uuid,
+                            ids_list=None,
+                        )
                     ],
-                },
+                ),
             )
         print(f"\r{msg}", end="")
         print(
@@ -1142,25 +1287,25 @@ class RemoteAPI:
         chunk_size: int,
         uuid: uuid.UUID,
         file_type: str,
-        sim_data: dict,
+        sim_data: SimulationData,
     ):
-        data = {
-            "simulation": sim_data,
-            "file_type": file_type,
-            "chunk_info": {uuid.hex: {"chunk_size": chunk_size, "chunk": chunk_index}},
-        }
+        data = FileUploadData(
+            simulation=sim_data,
+            file_type=file_type,
+            chunk_info={uuid.hex: ChunkInfo(chunk_size=chunk_size, chunk=chunk_index)},
+        )
         files: List[Tuple[str, Tuple[str, bytes, str]]] = [
             (
                 "data",
                 (
                     "data",
-                    json.dumps(data, cls=CustomEncoder).encode(),
+                    data.model_dump_json().encode(),
                     "text/json",
                 ),
             ),
             ("files", (uuid.hex, chunk, "application/octet-stream")),
         ]
-        self.post("files", data={}, files=files)
+        self.post("files", data=None, files=files)
 
     @versioned_method("v1.3")
     @try_request
@@ -1178,50 +1323,35 @@ class RemoteAPI:
             add_watcher=add_watcher,
             uploaded_by=str(uploaded_by) if uploaded_by is not None else None,
         )
-        self.post("simulations", data=post_data.model_dump(mode="json"))
+        self.post("simulations", data=post_data)
 
     def _upload_files(
         self,
         files: List[Tuple[FileData, Path, str]],
         upload_headers: Dict[str, str],
     ):
-        """Upload the expanded files over resumable HTTP, showing two progress
-        bars: an overall bar across all bytes and a sub-bar for the current file.
+        """Upload the expanded files over resumable HTTP, showing a bar for the
+        current file (or one per file, in ``list`` style) above an overall bar
+        across all bytes.
         """
-        total_bytes = sum(local_path.stat().st_size for _, local_path, _ in files)
+        names = [local_path.name for _, local_path, _ in files]
+        sizes = [local_path.stat().st_size for _, local_path, _ in files]
 
-        with Progress(
-            TextColumn("[bold blue]{task.description}"),
-            BarColumn(),
-            DownloadColumn(),
-            TransferSpeedColumn(),
-            TimeRemainingColumn(),
+        with TransferProgress(
+            names, self._progress_style, "Upload", total_bytes=sum(sizes)
         ) as progress:
-            overall = progress.add_task("Overall", total=total_bytes)
-            file_task = progress.add_task("", total=0)
-            uploaded = 0
-            for _file_data, local_path, target in files:
-                size = local_path.stat().st_size
-                progress.reset(
-                    file_task, total=size, description=f"  {local_path.name}"
-                )
+            for index, (_file_data, local_path, target) in enumerate(files):
+                progress.start_file(index, sizes[index])
                 url = f"{self._api_url}upload/{quote(target)}"
-
-                def _on_progress(completed: int, _base: int = uploaded) -> None:
-                    progress.update(file_task, completed=completed)
-                    progress.update(overall, completed=_base + completed)
-
                 resumable_upload(
                     url,
                     local_path,
                     auth=self._get_auth() if self._server_auth != "None" else None,
                     cookies=self._cookies,
                     headers=upload_headers,
-                    progress=_on_progress,
+                    progress=progress.update_file,
                 )
-                uploaded += size
-                progress.update(file_task, completed=size)
-                progress.update(overall, completed=uploaded)
+                progress.finish_file()
 
     @versioned_method("v1.3")
     @try_request
@@ -1257,7 +1387,7 @@ class RemoteAPI:
             add_watcher=add_watcher,
             uploaded_by=str(uploaded_by) if uploaded_by is not None else None,
         )
-        self.post("simulations", data=post_data.model_dump(mode="json"))
+        self.post("simulations", data=post_data)
 
         print("Waiting for ingestion to complete...", end="")
         last_status = None
@@ -1278,6 +1408,7 @@ class RemoteAPI:
                 break
 
             time.sleep(1)
+        print()
 
         if status == IngestionStatus.COMPLETED:
             return
@@ -1287,8 +1418,24 @@ class RemoteAPI:
     @versioned_method("v1.3")
     @try_request
     def get_ingestion_status(self, sim_id: str) -> IngestionStatus:
+        """
+        Return the ingestion status of a simulation.
+
+        @raise ValueError: if the remote reports a status this client does not know.
+        """
         res = self.get(f"simulation/status/{sim_id}")
-        return IngestionStatus(res.json()["status"])
+        try:
+            return SimulationStatusResponse.model_validate_json(res.content).status
+        except ValidationError as err:
+            unknown = [
+                error["input"]
+                for error in err.errors()
+                if error["type"] == "enum" and error["loc"] == ("status",)
+            ]
+            if unknown:
+                # A status newer than this client, rather than a malformed response.
+                raise ValueError(unknown[0]) from None
+            raise
 
     @push_simulation.register("v1.2")
     @try_request
@@ -1311,13 +1458,10 @@ class RemoteAPI:
                             remote server
         """
 
-        sim_data = simulation.data(recurse=True)
+        sim_data = simulation.to_model(recurse=True)
 
         try:
-            sim_json = json.dumps(
-                sim_data, cls=CustomEncoder, separators=(",", ":")
-            ).encode("utf-8")
-            sim_json_size = len(sim_json)
+            sim_json_size = len(sim_data.model_dump_json().encode("utf-8"))
         except Exception:
             sim_json_size = 0
 
@@ -1333,17 +1477,17 @@ class RemoteAPI:
         )
 
         options = self.get_upload_options()
-        if options.get("copy_files", True):
+        if options.copy_files:
             chunk_size = allowed_chunk  # 10 MB limit on ITER network
 
-            copy_ids = options.get("copy_ids", True)
+            copy_ids = options.copy_ids
 
             for file in simulation.inputs:
                 if file.type == DataType.IMAS:
                     if not copy_ids:
                         print(f"Skipping IDS data {file}")
                         continue
-                    ids_list = simulation.meta_dict().get("input_ids", [])
+                    ids_list = _meta_list(simulation.meta_dict().get("input_ids"))
                     for path in imas_files(file.uri):
                         # Check if hdf5 ids_name is in ids_list
                         ids_name = Path(path).name.split(".")
@@ -1354,9 +1498,9 @@ class RemoteAPI:
                         ):
                             continue
                         sim_file = next(
-                            f for f in sim_data["inputs"] if f.get("uuid") == file.uuid
+                            f for f in sim_data.inputs.root if f.uuid == file.uuid
                         )
-                        sim_file["uri"] = f"file:{path}"
+                        sim_file.uri = f"file:{path}"
                         self._push_file(
                             path,
                             file.uuid,
@@ -1368,17 +1512,17 @@ class RemoteAPI:
 
                     self.post(
                         "files",
-                        data={
-                            "simulation": simulation.data(recurse=True),
-                            "obj_type": file.type,
-                            "files": [
-                                {
-                                    "file_type": "input",
-                                    "file_uuid": file.uuid.hex,
-                                    "ids_list": ids_list,
-                                }
+                        data=FileRegistrationData(
+                            simulation=simulation.to_model(recurse=True),
+                            obj_type=file.type,
+                            files=[
+                                FileRegistrationItem(
+                                    file_type="input",
+                                    file_uuid=file.uuid,
+                                    ids_list=ids_list,
+                                )
                             ],
-                        },
+                        ),
                     )
 
                 else:
@@ -1398,7 +1542,7 @@ class RemoteAPI:
                         print(f"Skipping IDS data {file}")
                         continue
 
-                    ids_list = simulation.meta_dict().get("ids", [])
+                    ids_list = _meta_list(simulation.meta_dict().get("ids"))
                     for path in imas_files(file.uri):
                         # Check if hdf5 ids_name is in ids_list
                         ids_name = Path(path).name.split(".")
@@ -1409,15 +1553,11 @@ class RemoteAPI:
                         ):
                             continue
                         sim_file = next(
-                            (
-                                f
-                                for f in sim_data["outputs"]
-                                if f.get("uuid") == file.uuid
-                            ),
+                            (f for f in sim_data.outputs.root if f.uuid == file.uuid),
                             None,
                         )
                         if sim_file:
-                            sim_file["uri"] = f"file:{path}"
+                            sim_file.uri = f"file:{path}"
                         self._push_file(
                             path,
                             file.uuid,
@@ -1429,17 +1569,17 @@ class RemoteAPI:
 
                     self.post(
                         "files",
-                        data={
-                            "simulation": simulation.data(recurse=True),
-                            "obj_type": file.type,
-                            "files": [
-                                {
-                                    "file_type": "output",
-                                    "file_uuid": file.uuid.hex,
-                                    "ids_list": ids_list,
-                                }
+                        data=FileRegistrationData(
+                            simulation=simulation.to_model(recurse=True),
+                            obj_type=file.type,
+                            files=[
+                                FileRegistrationItem(
+                                    file_type="output",
+                                    file_uuid=file.uuid,
+                                    ids_list=ids_list,
+                                )
                             ],
-                        },
+                        ),
                     )
                 else:
                     if file.uri and file.uri.path:
@@ -1452,24 +1592,22 @@ class RemoteAPI:
                             file.type,
                         )
 
-        sim_data = simulation.data(recurse=True)
-        uploaded_by = simulation.meta_dict().get("uploaded_by", None)
+        uploaded_by = simulation.meta_dict().get("uploaded_by")
         print("Uploading simulation data ... ", end="")
         self.post(
             "simulations",
-            data={
-                "simulation": sim_data,
-                "add_watcher": add_watcher,
-                "uploaded_by": uploaded_by,
-            },
+            data=SimulationPostData(
+                simulation=simulation.to_model(recurse=True),
+                add_watcher=add_watcher,
+                uploaded_by=str(uploaded_by) if uploaded_by is not None else None,
+            ),
         )
         print("Success")
 
     def _get_file_info(self, uuid: uuid.UUID) -> List[Tuple[Path, str]]:
-        r = self.get(f"file/{uuid.hex}")
-        data = r.json()
-        files = data["files"]
-        return [(Path(file["path"]), file["checksum"]) for file in files]
+        res = self.get(f"file/{uuid.hex}")
+        data = FileGetDataResponse.model_validate_json(res.content)
+        return [(file.path, file.checksum) for file in data.files]
 
     def _pull_file(
         self,
@@ -1478,7 +1616,8 @@ class RemoteAPI:
         checksum: str,
         from_path: Path,
         to_path: Path,
-        out_stream: IO[str],
+        progress: TransferProgress,
+        progress_index: int,
     ):
         response = self.get(f"file/download/{uuid.hex}/{index}", stream=True)
 
@@ -1488,21 +1627,15 @@ class RemoteAPI:
         total_length = response.headers.get("content-length")
         total = int(total_length) if total_length is not None else None
 
-        with Progress(
-            TextColumn("[bold blue]{task.description}"),
-            BarColumn(),
-            DownloadColumn(),
-            TransferSpeedColumn(),
-            TimeRemainingColumn(elapsed_when_finished=True),
-        ) as progress:
-            task = progress.add_task(f"  {from_path.name}", total=total)
-            with to_path.open("wb") as f:
-                for data in response.iter_content(chunk_size=READ_CHUNK_SIZE):
-                    digest.update(data)
-                    f.write(data)
-                    progress.advance(task_id=task, advance=len(data))
+        progress.start_file(progress_index, total)
+        with to_path.open("wb") as f:
+            for data in response.iter_content(chunk_size=READ_CHUNK_SIZE):
+                digest.update(data)
+                f.write(data)
+                progress.advance_file(len(data))
+        progress.finish_file()
 
-        if digest.hexdigest() != checksum:
+        if not checksums_match(digest.hexdigest(), checksum):
             raise APIError(f"Checksum failed for file {from_path}")
 
     @versioned_method("v1.2", "v1.3")
@@ -1525,37 +1658,42 @@ class RemoteAPI:
         if simulation is None:
             raise RemoteError(f"Failed to find simulation: {sim_id}")
 
-        all_paths = []
-
         if len(simulation.inputs) + len(simulation.outputs) == 0:
             raise RemoteError(
                 f"Simulation '{sim_id}' on remote has no input or output files "
                 "registered, so there is nothing to download."
             )
 
-        for file in itertools.chain(simulation.inputs, simulation.outputs):
-            info = self._get_file_info(file.uuid)
-            all_paths += [path for (path, _) in info]
-
+        files = list(itertools.chain(simulation.inputs, simulation.outputs))
+        infos = [self._get_file_info(file.uuid) for file in files]
+        all_paths = [path for info in infos for (path, _) in info]
         common_root = os.path.commonpath(all_paths)
 
-        for file in itertools.chain(simulation.inputs, simulation.outputs):
-            info = self._get_file_info(file.uuid)
-
+        # (file, index within the file's info, path, checksum) of each download.
+        downloads = []
+        for file, info in zip(files, infos):
             if file.type == DataType.FILE:
-                (path, checksum) = info[0]
+                downloads.append((file, 0, *info[0]))
+            elif file.type == DataType.IMAS:
+                downloads += [
+                    (file, index, path, checksum)
+                    for index, (path, checksum) in enumerate(info)
+                ]
+
+        names = [path.name for (_, _, path, _) in downloads]
+        with TransferProgress(names, self._progress_style, "Download") as progress:
+            for i, (file, index, path, checksum) in enumerate(downloads):
                 rel_path = directory / path.relative_to(common_root)
-                self._pull_file(file.uuid, 0, checksum, path, rel_path, out_stream)
+                self._pull_file(file.uuid, index, checksum, path, rel_path, progress, i)
+
+        for file, info in zip(files, infos):
+            if file.type == DataType.FILE:
+                (path, _checksum) = info[0]
+                rel_path = directory / path.relative_to(common_root)
                 file.uri = SimDBUrl.build(
                     scheme="file", path=rel_path.absolute().as_posix()
                 )
             elif file.type == DataType.IMAS:
-                for index, (path, checksum) in enumerate(info):
-                    rel_path = directory / path.relative_to(common_root)
-                    self._pull_file(
-                        file.uuid, index, checksum, path, rel_path, out_stream
-                    )
-
                 qs = dict(file.uri.query_params())
                 to_path = (
                     directory / Path(qs.get("path", "")).relative_to(common_root)
@@ -1570,4 +1708,4 @@ class RemoteAPI:
     @versioned_method("v1.2", "v1.3")
     @try_request
     def reset_database(self) -> None:
-        self.post("reset", {})
+        self.post("reset", None)

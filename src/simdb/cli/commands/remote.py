@@ -11,6 +11,7 @@ from semantic_version import Version
 
 from simdb.cli.remote_api import RemoteAPI
 from simdb.database.models.simulation import Simulation
+from simdb.database.models.watcher import Watcher
 from simdb.notifications import Notification
 
 from . import check_meta_args, pass_config, query_help
@@ -273,6 +274,13 @@ def config_set_option(config: "Config", name: str, option: str, value: str):
     config.save()
 
 
+_NOTIFICATION_NAMES = {
+    value: notification.name
+    for notification, value in Watcher.NOTIFICATION_CHOICES.items()
+}
+"""Notification names by the single character the remote reports them as."""
+
+
 @remote.group(cls=RemoteSubGroup)
 def watcher():
     """Manage simulation watchers on REMOTE SimDB server."""
@@ -288,35 +296,42 @@ def list_watchers(api: RemoteAPI, sim_id: str):
     if watchers:
         click.echo(f"Watchers for simulation {sim_id}:")
         for watcher in watchers:
-            click.echo(watcher)
+            notification = _NOTIFICATION_NAMES.get(
+                watcher.notification, watcher.notification
+            )
+            click.echo(f"{watcher.username} <{watcher.email}> ({notification})")
     else:
         click.echo(f"no watchers found for simulation {sim_id}")
 
 
 @watcher.command("remove", cls=remote_command_cls("watcher"))
 @pass_api
-@pass_config
 @click.argument("sim_id")
-@click.option("-u", "--user", help="Name of the user to remove as a watcher.")
-def remove_watcher(config: "Config", api: RemoteAPI, sim_id: str, user: str):
+@click.option(
+    "-u",
+    "--user",
+    help="Name of the user to remove as a watcher. Defaults to the signed-in user.",
+)
+def remove_watcher(api: RemoteAPI, sim_id: str, user: Optional[str]):
     """Remove a user from list of watchers on a simulation with given SIM_ID (UUID or
     alias)."""
-    if not user:
-        user = config.get_string_option("user.name")
-    if not user:
-        raise click.ClickException(
-            "User not provided and user.name not found in config."
-        )
     api.remove_watcher(sim_id, user)
     click.echo(f"Watcher successfully removed for simulation {sim_id}")
 
 
 @watcher.command("add", cls=remote_command_cls("watcher"))
 @pass_api
-@pass_config
 @click.argument("sim_id")
-@click.option("-u", "--user", help="Name of the user to add as a watcher.")
-@click.option("-e", "--email", help="Email of the user to add as a watcher.")
+@click.option(
+    "-u",
+    "--user",
+    help="Name of the user to add as a watcher. Defaults to the signed-in user.",
+)
+@click.option(
+    "-e",
+    "--email",
+    help="Email of the user to add as a watcher. Defaults to the signed-in user's.",
+)
 @click.option(
     "-n",
     "--notification",
@@ -325,7 +340,6 @@ def remove_watcher(config: "Config", api: RemoteAPI, sim_id: str, user: str):
     show_default=True,
 )
 def add_watcher(
-    config: "Config",
     api: RemoteAPI,
     sim_id: str,
     user: Optional[str],
@@ -333,18 +347,6 @@ def add_watcher(
     notification: str,
 ):
     "Register a user as a watcher for a simulation with given SIM_ID (UUID or alias)."
-    if not user:
-        user = config.get_string_option("user.name", default=None)
-    if not user:
-        raise click.ClickException(
-            "User not provided and user.name not found in config."
-        )
-    if not email:
-        email = config.get_string_option("user.email", default=None)
-    if not email:
-        raise click.ClickException(
-            "Email not provided and user.email not found in config."
-        )
     api.add_watcher(sim_id, user, email, getattr(Notification, notification))
     click.echo(f"Watcher successfully added for simulation {sim_id}")
 

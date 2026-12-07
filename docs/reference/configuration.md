@@ -75,6 +75,8 @@ options. See [Configure remotes](../how-to/configure-remotes.md).
 
 One section per configured remote server. Manage these with
 `simdb remote config` (see [Configure remotes](../how-to/configure-remotes.md)).
+`NAME` should be a single lowercase word of letters and digits, with no spaces
+or dots (see [Choosing a remote name](../how-to/configure-remotes.md#choosing-a-remote-name)).
 
 | Option | Description |
 | --- | --- |
@@ -100,6 +102,18 @@ that the server can resolve (see
 | Option | Description |
 | --- | --- |
 | `NAME` | Directory that partition `NAME` is mounted at, for example `data = /home/user/my_simdb_data`. |
+
+### `[cli]`
+
+| Option | Description |
+| --- | --- |
+| `progress` | How `simdb sim push` and `simdb sim pull` show file transfers. `compact` (default): one line for the current file, overwritten for each file. `list`: one line per file, kept once the file is done. In both styles an overall bar is shown below the file line(s) (total size and speed for push, number of files for pull, whose sizes are not known in advance), and the right-most column is the elapsed time. `simdb config set` rejects any other value; an invalid value set in the file or with `SIMDB_CLI_PROGRESS` falls back to `compact` with a warning. |
+
+For example, to keep one line per transferred file:
+
+```bash
+simdb config set cli.progress list
+```
 
 ### `[development]`
 

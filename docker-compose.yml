@@ -105,7 +105,7 @@ services:
     restart: unless-stopped
 
   redis:
-    image: redis:8.6.6-alpine3.23@sha256:23a604374ece8069b34131faac7a1f05ae73c64280e46af1de844f29af2846d4
+    image: redis:8.10.3-alpine3.23@sha256:7958cfbb9d152f87dadfbc89f1b0b15938f0b81ff8982feb327476f4911935c3
     volumes:
       - redis_data:/data
     healthcheck:
@@ -116,7 +116,7 @@ services:
     restart: unless-stopped
 
   postgres:
-    image: postgres:16.15-alpine3.23@sha256:621a761097839bdb50207afd6b87a72f38e2d718dd46c3d744828d8917c4f1e0
+    image: postgres:17.12-alpine3.23@sha256:57a828ad76b719bbed499fc30f71754bbe37d78c8c4c990a1a2096380b8d7ca5
     environment:
       - POSTGRES_USER=simdb
       - POSTGRES_PASSWORD=simdb
