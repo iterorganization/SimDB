@@ -1,9 +1,10 @@
 import logging
 import os
 import shutil
+import time
 from datetime import timedelta
 from pathlib import Path
-from typing import Iterable, List
+from typing import Iterable, List, Optional
 from uuid import UUID
 
 from celery.signals import worker_ready
@@ -245,6 +246,20 @@ def copy_files_task(
         database.close()
 
 
+# How long before the soft time limit the validation stops starting new files,
+# so the report of the files already done is recorded before Celery interrupts.
+VALIDATION_DEADLINE_MARGIN = 60
+
+
+def _validation_deadline() -> Optional[float]:
+    """The :func:`time.monotonic` time after which no new file is validated, or
+    None without a soft time limit."""
+    soft_limit = celery_app.conf.get("task_soft_time_limit")
+    if not soft_limit:
+        return None
+    return time.monotonic() + max(soft_limit - VALIDATION_DEADLINE_MARGIN, 0)
+
+
 @celery_app.task
 def validate_simulation_task(simulation_uuid: UUID):
     """Validate the metadata and files of an ingested simulation.
@@ -259,7 +274,12 @@ def validate_simulation_task(simulation_uuid: UUID):
     Validation is decoupled from the ingestion: it runs after the simulation
     has been marked COMPLETED and never changes the ingestion status, so a
     client does not wait for it.
+
+    No file is started within VALIDATION_DEADLINE_MARGIN seconds of the soft
+    time limit, so the files already validated are recorded instead of the
+    whole report being lost when the task is killed.
     """
+    deadline = _validation_deadline()
     config = Config()
     config.load()
     database = get_db(config)
@@ -267,7 +287,7 @@ def validate_simulation_task(simulation_uuid: UUID):
     try:
         simulation = database.get_simulation(simulation_uuid.hex)
         try:
-            report = validate_simulation(simulation, config)
+            report = validate_simulation(simulation, config, deadline)
         except Exception as err:
             # A validator that cannot run (not installed, misconfigured, a bad
             # schema) is a failed validation too, so the outcome is visible on

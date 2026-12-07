@@ -5,7 +5,8 @@ the request in v1.2 and earlier and from a Celery worker for v1.3, so they are
 kept here, independent of Flask.
 """
 
-from typing import List
+import time
+from typing import List, Optional
 
 from simdb.config import Config, ConfigError
 from simdb.database.models.simulation import Simulation
@@ -29,12 +30,23 @@ def validate_metadata(simulation: Simulation, config: Config) -> None:
         Validator(schema, config).validate(simulation)
 
 
-def validate_files(simulation: Simulation, config: Config) -> List[FileReport]:
+TIME_LIMIT_REACHED = "Not validated: the validation time limit was reached"
+
+
+def validate_files(
+    simulation: Simulation, config: Config, deadline: Optional[float] = None
+) -> List[FileReport]:
     """Validate the output files of SIMULATION with the configured file validator.
 
     Every output is checked, so the report covers all of them even when an
     early one fails. Does nothing unless ``file_validation.type`` names a
     validator.
+
+    A file that is being validated cannot be interrupted: the IMAS-Validator
+    records any exception raised inside a rule, a time limit included, as that
+    rule's error and carries on. So the time limit is checked between files
+    instead: once DEADLINE (a :func:`time.monotonic` value) has passed, the
+    remaining files are reported as not validated and none of them is started.
 
     :return: the report of every file that was checked, failed or not
     :raise ConfigError: if ``file_validation.type`` names an unknown validator
@@ -52,6 +64,9 @@ def validate_files(simulation: Simulation, config: Config) -> List[FileReport]:
 
     reports = []
     for output in simulation.outputs:
+        if deadline is not None and time.monotonic() >= deadline:
+            reports.append(FileReport(uri=str(output.uri), error=TIME_LIMIT_REACHED))
+            continue
         try:
             report = validator.validate_uri(output.uri, validate_options)
         except ValidationError as err:
@@ -61,10 +76,13 @@ def validate_files(simulation: Simulation, config: Config) -> List[FileReport]:
     return reports
 
 
-def validate_simulation(simulation: Simulation, config: Config) -> ValidationReport:
+def validate_simulation(
+    simulation: Simulation, config: Config, deadline: Optional[float] = None
+) -> ValidationReport:
     """Validate the metadata and then the output files of SIMULATION.
 
     Neither failure stops the other check, so the report always describes both.
+    No file is started after DEADLINE; see :func:`validate_files`.
 
     :raise ConfigError: if the validation configuration is invalid
     """
@@ -75,7 +93,8 @@ def validate_simulation(simulation: Simulation, config: Config) -> ValidationRep
     else:
         metadata = MetadataReport()
 
-    return ValidationReport(metadata=metadata, files=validate_files(simulation, config))
+    files = validate_files(simulation, config, deadline)
+    return ValidationReport(metadata=metadata, files=files)
 
 
 def discard_validation_report(simulation: Simulation) -> None:

@@ -263,9 +263,9 @@ def test_post_simulations_v13_validates_after_completing(
     statuses_seen = []
     real_validate = simdb_tasks.validate_simulation
 
-    def validate(simulation, config):
+    def validate(simulation, config, deadline):
         statuses_seen.append(simulation.ingestion_status)
-        return real_validate(simulation, config)
+        return real_validate(simulation, config, deadline)
 
     with mock.patch("simdb.workers.tasks.validate_simulation", side_effect=validate):
         simulation = _ingested(client, post_simulation_v13(client, simulation_data))

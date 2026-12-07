@@ -311,6 +311,28 @@ def test_validate_simulation_task_records_a_validation_that_could_not_run(
     env["db"].close.assert_called_once()
 
 
+def test_validate_simulation_task_stops_starting_files_before_the_soft_limit(
+    task_environment,
+):
+    """The validation gets a deadline that leaves time to record the report
+    before Celery's soft time limit interrupts the task."""
+    env = task_environment
+    report = ValidationReport()
+
+    celery_app = mock.MagicMock()
+    celery_app.conf.get.return_value = 3600
+
+    with mock.patch.object(simdb_tasks, "celery_app", celery_app), mock.patch(
+        "simdb.workers.tasks.time.monotonic", return_value=1000
+    ), mock.patch(
+        "simdb.workers.tasks.validate_simulation", return_value=report
+    ) as validate:
+        validate_simulation_task(env["simulation_uuid"])
+
+    deadline = validate.call_args.args[2]
+    assert deadline == 1000 + 3600 - simdb_tasks.VALIDATION_DEADLINE_MARGIN
+
+
 def test_copy_files_task_http_keeps_imas_folder_flattens_sibling(task_environment):
     """HTTP-staged files are copied like local push: a shared root is stripped,
     so an IMAS directory keeps its folder while a sibling file stays flat."""

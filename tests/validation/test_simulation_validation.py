@@ -18,6 +18,7 @@ from simdb.validation.report import (
     RuleReport,
     ValidationCounts,
 )
+from simdb.validation.simulation import TIME_LIMIT_REACHED, validate_files
 from simdb.validation.validator import Validator
 
 URI = "imas:hdf5?path=/data/run"
@@ -141,3 +142,30 @@ def test_metadata_schemas_do_not_see_an_earlier_validation_report():
     validator.validate(simulation)
 
     assert simulation.meta_dict()[VALIDATION_REPORT_KEY] == {"passed": True}
+
+
+def test_validate_files_starts_no_file_after_the_deadline():
+    """A file in progress cannot be interrupted, so once the deadline has
+    passed the remaining files are reported as not validated rather than the
+    whole report being lost to the task's time limit."""
+    config = Config()
+    config.set_option("file_validation.type", "ids_validator")
+    outputs = [SimpleNamespace(uri=SimDBUrl(f"{URI}{n}")) for n in range(3)]
+    simulation = SimpleNamespace(outputs=outputs)
+    validator = mock.MagicMock()
+    validator.validate_uri.side_effect = lambda uri, _: FileReport(uri=str(uri))
+
+    with mock.patch(
+        "simdb.validation.simulation.find_file_validator",
+        return_value=(validator, "options"),
+    ), mock.patch(
+        "simdb.validation.simulation.time.monotonic", side_effect=[0, 100, 100]
+    ):
+        reports = validate_files(simulation, config, deadline=50)
+
+    validator.validate_uri.assert_called_once_with(outputs[0].uri, "options")
+    assert [report.error for report in reports] == [
+        None,
+        TIME_LIMIT_REACHED,
+        TIME_LIMIT_REACHED,
+    ]
