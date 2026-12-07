@@ -4,8 +4,14 @@ import hashlib
 import uuid
 from datetime import datetime, timezone
 
+import pytest
+
 from simdb.checksum import format_checksum
-from simdb.cli.remote_api import _compute_checksums, _expand_directories_http
+from simdb.cli.remote_api import (
+    APIError,
+    _compute_checksums,
+    _expand_directories_http,
+)
 from simdb.imas.utils import SimDBUrl
 from simdb.remote.models import FileData
 
@@ -81,7 +87,7 @@ def test_expand_directories_http_keeps_imas_directory(tmp_path):
     result = _expand_directories_http([imas_file], sim_uuid)
 
     prefix = f"{sim_uuid.hex}/file/{str(imas_dir).lstrip('/')}"
-    targets = sorted(t for _, _, t in result)
+    targets = [t for _, _, t in result]
     assert targets == [f"{prefix}/0001.h5", f"{prefix}/master.h5"]
     assert all(file_data.type == "IMAS" for file_data, _, _ in result)
 
@@ -115,7 +121,29 @@ def test_expand_directories_http_sends_only_the_registered_imas_backend(tmp_path
 
     result = _expand_directories_http([imas_file], uuid.uuid4())
 
-    assert sorted(local_path.name for _, local_path, _ in result) == [
+    assert [local_path.name for _, local_path, _ in result] == [
         "equilibrium.h5",
         "master.h5",
     ]
+
+
+def test_expand_directories_http_skips_subfolders_of_an_imas_folder(tmp_path):
+    imas_dir = tmp_path / "run"
+    (imas_dir / "old").mkdir(parents=True)
+    (imas_dir / "master.h5").write_text("m")
+    (imas_dir / "old" / "master.h5").write_text("old")
+
+    result = _expand_directories_http([_hdf5_file_data(imas_dir)], uuid.uuid4())
+
+    assert [local_path for _, local_path, _ in result] == [imas_dir / "master.h5"]
+
+
+def test_expand_directories_http_rejects_an_imas_folder_without_backend_files(
+    tmp_path,
+):
+    imas_dir = tmp_path / "run"
+    imas_dir.mkdir()
+    (imas_dir / "ids_001.tree").write_text("mdsplus")
+
+    with pytest.raises(APIError, match="does not contain any files"):
+        _expand_directories_http([_hdf5_file_data(imas_dir)], uuid.uuid4())
