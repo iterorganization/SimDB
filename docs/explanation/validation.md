@@ -82,7 +82,7 @@ many tests it ran. See [the validation report reference](../reference/validation
 for its fields.
 
 When the validation cannot run at all, for example because the file validator
-is not installed, the background validation of a v1.3 upload marks the
+is misconfigured, the background validation of a v1.3 upload marks the
 simulation failed and sets the report's `error`. Its watchers are not emailed,
 because this is a problem for the operator rather than for them. A v1.2 upload
 or a call to the `validate` endpoint is validated inside the request instead,

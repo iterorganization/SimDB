@@ -105,9 +105,9 @@ Note: please don't reply to this email, replies to this address are not monitore
 def _validate(simulation, user) -> ValidationResult:
     try:
         report = validate_simulation(simulation, current_app.simdb_config)
-    except (ConfigError, RuntimeError) as err:
+    except ConfigError as err:
         # The validation runs inside the request here, so a validator that
-        # cannot run (unknown type, extra not installed) is a server error the
+        # cannot run (unknown type) is a server error the
         # caller sees at once. The worker records it on the simulation instead.
         raise ServerException(str(err)) from err
 

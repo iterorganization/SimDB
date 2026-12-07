@@ -22,7 +22,7 @@ How the upload is validated depends on the command used to push it:
 
 - `simdb simulation push` (v1.2 API) is validated inside the request.
   `error_on_fail` rejects a simulation that fails. If the file validator cannot
-  run, for example because it is not installed, the request fails with a server
+  run, for example because it is misconfigured, the request fails with a server
   error.
 - `simdb simulation push_local` (v1.3 API) is validated by a
   [background worker](run-celery-workers.md) after the ingestion has completed.
@@ -31,8 +31,7 @@ How the upload is validated depends on the command used to push it:
   before it pushes, and stops if the metadata fails.
 
 For `push_local`, give the worker the same `[validation]` and
-`[file_validation]` configuration as the server. When the IDS validator is
-enabled, install the `imas-validator` extra on the worker too.
+`[file_validation]` configuration as the server.
 
 To read the outcome, run `simdb remote REMOTE info SIM_ID`. To find simulations
 that failed, run `simdb remote REMOTE query status=failed`. The
@@ -61,8 +60,7 @@ against it with `simdb simulation validate`.
 ## Validate file contents (IDS validator)
 
 To check the contents of IMAS data files, enable a file validator. The
-`ids_validator` requires the `imas-validator`
-[extra](../../getting-started/installation.md#optional-extras).
+`ids_validator` uses the `imas-validator` package, which is installed with SimDB.
 
 ```ini
 [file_validation]

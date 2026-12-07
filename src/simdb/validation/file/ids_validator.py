@@ -1,34 +1,18 @@
 from pathlib import Path
-from typing import TYPE_CHECKING, Dict, List, Optional, Sequence, Tuple, Union
+from typing import Dict, List, Optional, Sequence, Tuple, Union
+
+from imas_validator.validate.result import (
+    IDSValidationResult,
+    IDSValidationResultCollection,
+)
+from imas_validator.validate.validate import validate
+from imas_validator.validate_options import RuleFilter, ValidateOptions
 
 from simdb.imas.utils import SimDBUrl
 from simdb.validation.report import NODES_SHOWN, FileReport, IdsReport, RuleReport
 from simdb.validation.validator import ValidationError
 
 from .validator_base import FileValidatorBase
-
-if TYPE_CHECKING:
-    from imas_validator.validate.result import (
-        IDSValidationResult,
-        IDSValidationResultCollection,
-    )
-    from imas_validator.validate_options import ValidateOptions
-
-try:
-    from imas_validator.validate.validate import validate
-    from imas_validator.validate_options import RuleFilter, ValidateOptions
-
-    imas_validator_available = True
-except ImportError:
-    imas_validator_available = False
-
-
-def _require_imas_validator() -> None:
-    """:raise RuntimeError: if the optional IMAS-Validator is not installed"""
-    if not imas_validator_available:
-        raise RuntimeError(
-            "IMAS-validator not available, please install this optional dependency"
-        )
 
 
 def _split_list(value: Union[str, Sequence[str], None]) -> List[str]:
@@ -48,7 +32,7 @@ def _split_list(value: Union[str, Sequence[str], None]) -> List[str]:
     return [item for item in cleaned if item]
 
 
-def _failure_message(result: "IDSValidationResult") -> str:
+def _failure_message(result: IDSValidationResult) -> str:
     """Why RESULT failed: the rule's own message, or the exception it raised.
 
     The validator records a rule that raised with an empty message and the
@@ -64,7 +48,7 @@ def _failure_message(result: "IDSValidationResult") -> str:
 
 
 def _file_report(
-    uri: str, validation_result: "IDSValidationResultCollection"
+    uri: str, validation_result: IDSValidationResultCollection
 ) -> FileReport:
     """Summarise an IMAS-Validator result collection per IDS and rule.
 
@@ -114,7 +98,6 @@ def _file_report(
 
 class IdsValidator(FileValidatorBase):
     def configure(self, arguments: dict):
-        _require_imas_validator()
         # needs to be able to configure from both the [file_validation] server
         # configuration section and the dictionary returned from options()
         list_of_rulesets = _split_list(arguments.get("rulesets", ""))
@@ -148,9 +131,8 @@ class IdsValidator(FileValidatorBase):
         }
 
     def validate_uri(
-        self, uri: SimDBUrl, validate_options: "ValidateOptions"
+        self, uri: SimDBUrl, validate_options: ValidateOptions
     ) -> Optional[FileReport]:
-        _require_imas_validator()
         if uri.scheme != "imas":
             # Skip non IMAS data
             return None

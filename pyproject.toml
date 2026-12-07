@@ -49,6 +49,11 @@ dependencies = [
     "sqlalchemy>=1.2.12,<2.0",
     "alembic~=1.13",
     "rich>=14.3.3",
+    # Pinned to a commit so installs are reproducible. The fixes needed are
+    # not in a PyPI release yet (1.0.0 is the latest); PyPI rejects packages
+    # with URL dependencies, so switch back to a version range such as
+    # "imas-validator>=1.0.1" before publishing imas-simdb.
+    "imas-validator @ git+https://github.com/iterorganization/imas-validator.git@0b8a55d563962555b645ea026d1f1bf28c8f89eb",
 ]
 
 [project.optional-dependencies]
@@ -76,13 +81,6 @@ auth-ldap = [
 auth = [
     "imas-simdb[auth-ad, auth-keycloak, auth-ldap]"
 ]
-imas-validator = [
-    # Pinned to a commit so installs are reproducible. The fixes needed are
-    # not in a PyPI release yet (1.0.0 is the latest); PyPI rejects packages
-    # with URL dependencies, so switch back to a version range such as
-    # "imas-validator>=1.0.1" before publishing imas-simdb.
-    "imas-validator @ git+https://github.com/iterorganization/imas-validator.git@0b8a55d563962555b645ea026d1f1bf28c8f89eb",
-]
 build-docs = [
     # sphinx-immaterial search breaks on Sphinx 9 (jbms/sphinx-immaterial#485).
     "sphinx>=4.5,<9",
@@ -95,7 +93,7 @@ postgres = [
     "psycopg2-binary>=2.8.0",
 ]
 all = [
-    "imas-simdb[server, imas-validator, postgres]",
+    "imas-simdb[server, postgres]",
 ]
 
 [project.scripts]
@@ -180,5 +178,5 @@ dev = [
     "pytest-cov>=5.0.0",
     "ruff~=0.15.0",
     "ty==0.0.34",
-    "imas-simdb[server, imas-validator, postgres, auth]"
+    "imas-simdb[server, postgres, auth]"
 ]

@@ -289,7 +289,7 @@ def validate_simulation_task(simulation_uuid: UUID):
         try:
             report = validate_simulation(simulation, config, deadline)
         except Exception as err:
-            # A validator that cannot run (not installed, misconfigured, a bad
+            # A validator that cannot run (misconfigured, a bad
             # schema) is a failed validation too, so the outcome is visible on
             # the simulation. The report is readable by every user, so it names
             # the error type only; the details are the operator's, in this log.

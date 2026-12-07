@@ -3,11 +3,11 @@ revision = 5
 requires-python = ">=3.11"
 resolution-markers = [
     "python_full_version >= '3.13' and platform_machine == 'ARM64' and sys_platform == 'win32'",
-    "(python_full_version >= '3.13' and platform_machine != 'ARM64') or (python_full_version >= '3.13' and sys_platform != 'win32')",
+    "python_full_version >= '3.13' and (platform_machine != 'ARM64' or sys_platform != 'win32')",
     "python_full_version == '3.12.*' and platform_machine == 'ARM64' and sys_platform == 'win32'",
-    "(python_full_version == '3.12.*' and platform_machine != 'ARM64') or (python_full_version == '3.12.*' and sys_platform != 'win32')",
+    "python_full_version == '3.12.*' and (platform_machine != 'ARM64' or sys_platform != 'win32')",
     "python_full_version < '3.12' and platform_machine == 'ARM64' and sys_platform == 'win32'",
-    "(python_full_version < '3.12' and platform_machine != 'ARM64') or (python_full_version < '3.12' and sys_platform != 'win32')",
+    "python_full_version < '3.12' and (platform_machine != 'ARM64' or sys_platform != 'win32')",
 ]
 
 [[package]]
@@ -1151,6 +1151,7 @@ dependencies = [
     { name = "click-option-group" },
     { name = "email-validator" },
     { name = "imas-python" },
+    { name = "imas-validator" },
     { name = "netcdf4" },
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.12'" },
     { name = "numpy", version = "2.5.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
@@ -1174,7 +1175,6 @@ all = [
     { name = "flask-cors" },
     { name = "flask-restx" },
     { name = "gunicorn" },
-    { name = "imas-validator" },
     { name = "psycopg2-binary" },
     { name = "python-magic" },
     { name = "redis" },
@@ -1201,9 +1201,6 @@ build-docs = [
     { name = "sphinx-autodoc-typehints" },
     { name = "sphinx-immaterial" },
 ]
-imas-validator = [
-    { name = "imas-validator" },
-]
 postgres = [
     { name = "psycopg2-binary" },
 ]
@@ -1222,7 +1219,7 @@ server = [
 
 [package.dev-dependencies]
 dev = [
-    { name = "imas-simdb", extra = ["auth", "imas-validator", "postgres", "server"] },
+    { name = "imas-simdb", extra = ["auth", "postgres", "server"] },
     { name = "pytest" },
     { name = "pytest-cov" },
     { name = "ruff" },
@@ -1249,8 +1246,8 @@ requires-dist = [
     { name = "gunicorn", marker = "extra == 'server'", specifier = ">=26.2.0" },
     { name = "imas-python", specifier = ">=2.0.1" },
     { name = "imas-simdb", extras = ["auth-ad", "auth-keycloak", "auth-ldap"], marker = "extra == 'auth'" },
-    { name = "imas-simdb", extras = ["imas-validator", "postgres", "server"], marker = "extra == 'all'" },
-    { name = "imas-validator", marker = "extra == 'imas-validator'", git = "https://github.com/iterorganization/imas-validator.git?rev=0b8a55d563962555b645ea026d1f1bf28c8f89eb" },
+    { name = "imas-simdb", extras = ["postgres", "server"], marker = "extra == 'all'" },
+    { name = "imas-validator", git = "https://github.com/iterorganization/imas-validator.git?rev=0b8a55d563962555b645ea026d1f1bf28c8f89eb" },
     { name = "myst-parser", marker = "extra == 'build-docs'", specifier = ">=0.18.0" },
     { name = "netcdf4", specifier = ">=1.7.2" },
     { name = "numpy", specifier = ">=1.14" },
@@ -1273,11 +1270,11 @@ requires-dist = [
     { name = "sphinx-immaterial", marker = "extra == 'build-docs'", specifier = ">=0.11.14" },
     { name = "sqlalchemy", specifier = ">=1.2.12,<2.0" },
 ]
-provides-extras = ["server", "auth-ad", "auth-keycloak", "auth-ldap", "auth", "imas-validator", "build-docs", "postgres", "all"]
+provides-extras = ["server", "auth-ad", "auth-keycloak", "auth-ldap", "auth", "build-docs", "postgres", "all"]
 
 [package.metadata.requires-dev]
 dev = [
-    { name = "imas-simdb", extras = ["server", "imas-validator", "postgres", "auth"] },
+    { name = "imas-simdb", extras = ["server", "postgres", "auth"] },
     { name = "pytest", specifier = ">=8.3.5" },
     { name = "pytest-cov", specifier = ">=5.0.0" },
     { name = "ruff", specifier = "~=0.15.0" },
@@ -1577,7 +1574,7 @@ version = "2.4.6"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version < '3.12' and platform_machine == 'ARM64' and sys_platform == 'win32'",
-    "(python_full_version < '3.12' and platform_machine != 'ARM64') or (python_full_version < '3.12' and sys_platform != 'win32')",
+    "python_full_version < '3.12' and (platform_machine != 'ARM64' or sys_platform != 'win32')",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/d0/ad/fed0499ce6a338d2a03ebae59cd15093910c8875328855781952abf6c2fe/numpy-2.4.6.tar.gz", hash = "sha256:f3a3570c4a2a16746ac2c31a7c7c7b0c186b95ce902e33db6f28094ed7387dda", size = 20735807, upload-time = "2026-05-18T23:37:14.07Z" }
 wheels = [
@@ -1660,9 +1657,9 @@ version = "2.5.1"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.13' and platform_machine == 'ARM64' and sys_platform == 'win32'",
-    "(python_full_version >= '3.13' and platform_machine != 'ARM64') or (python_full_version >= '3.13' and sys_platform != 'win32')",
+    "python_full_version >= '3.13' and (platform_machine != 'ARM64' or sys_platform != 'win32')",
     "python_full_version == '3.12.*' and platform_machine == 'ARM64' and sys_platform == 'win32'",
-    "(python_full_version == '3.12.*' and platform_machine != 'ARM64') or (python_full_version == '3.12.*' and sys_platform != 'win32')",
+    "python_full_version == '3.12.*' and (platform_machine != 'ARM64' or sys_platform != 'win32')",
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/22/fd/89965aa4ac08c74998539fcbf24fa3540f3e15237fbeb6bcf9c908f4aade/numpy-2.5.1.tar.gz", hash = "sha256:a48a113e6afea91f5608793bafa7ef2ad481fefbda87ec5069f483de61cb9fa3", size = 20755553, upload-time = "2026-07-04T17:08:00.933Z" }
 wheels = [
@@ -2365,7 +2362,7 @@ version = "1.17.1"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version < '3.12' and platform_machine == 'ARM64' and sys_platform == 'win32'",
-    "(python_full_version < '3.12' and platform_machine != 'ARM64') or (python_full_version < '3.12' and sys_platform != 'win32')",
+    "python_full_version < '3.12' and (platform_machine != 'ARM64' or sys_platform != 'win32')",
 ]
 dependencies = [
     { name = "numpy", version = "2.4.6", source = { registry = "https://pypi.org/simple" } },
@@ -2440,9 +2437,9 @@ version = "1.18.0"
 source = { registry = "https://pypi.org/simple" }
 resolution-markers = [
     "python_full_version >= '3.13' and platform_machine == 'ARM64' and sys_platform == 'win32'",
-    "(python_full_version >= '3.13' and platform_machine != 'ARM64') or (python_full_version >= '3.13' and sys_platform != 'win32')",
+    "python_full_version >= '3.13' and (platform_machine != 'ARM64' or sys_platform != 'win32')",
     "python_full_version == '3.12.*' and platform_machine == 'ARM64' and sys_platform == 'win32'",
-    "(python_full_version == '3.12.*' and platform_machine != 'ARM64') or (python_full_version == '3.12.*' and sys_platform != 'win32')",
+    "python_full_version == '3.12.*' and (platform_machine != 'ARM64' or sys_platform != 'win32')",
 ]
 dependencies = [
     { name = "numpy", version = "2.5.1", source = { registry = "https://pypi.org/simple" } },

@@ -290,7 +290,7 @@ def test_validate_simulation_task_records_a_failed_validation(task_environment):
 def test_validate_simulation_task_records_a_validation_that_could_not_run(
     task_environment,
 ):
-    """A validator that cannot run (not installed, misconfigured) is a failed
+    """A validator that cannot run (misconfigured, a bad schema) is a failed
     validation, recorded on the simulation by error type only: every user can
     read the report, so the details stay in the worker log. The watchers are
     not emailed: it is the operator's problem, not theirs."""

@@ -28,19 +28,18 @@ extras:
 | --- | --- |
 | `server` | Running a SimDB remote server. |
 | `postgres` | PostgreSQL as the server database. |
-| `imas-validator` | IDS file-content validation. |
 | `auth-ldap` | LDAP authentication (server). |
 | `auth-keycloak` | Keycloak authentication (server). |
 | `auth-ad` | Active Directory authentication (server). |
 | `auth` | All three authentication methods. |
 | `build-docs` | Building this documentation. |
-| `all` | `server`, `imas-validator`, and `postgres` together. |
+| `all` | `server` and `postgres` together. |
 
 Install one or more extras with the usual pip syntax:
 
 ```bash
 pip install "imas-simdb[server]"
-pip install "imas-simdb[server,postgres,imas-validator]"
+pip install "imas-simdb[server,postgres]"
 pip install -e ".[all]"          # from a source checkout
 ```
 
