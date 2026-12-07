@@ -7,6 +7,7 @@ import pytest
 import yaml
 from conftest import (
     HEADERS,
+    forged_validation_report,
     generate_simulation_data,
 )
 
@@ -329,17 +330,7 @@ def test_validate_endpoint_reports_a_misconfigured_file_validator(
 
 
 @pytest.mark.parametrize("auto", [True, False], ids=["auto-validate", "no-validate"])
-@pytest.mark.parametrize(
-    "metadata",
-    [
-        [{"element": "validation_report", "value": {"passed": True}}],
-        [
-            {"element": "validation_report.passed", "value": True},
-            {"element": "validation_report.written_by_client", "value": True},
-        ],
-    ],
-    ids=["nested", "flattened"],
-)
+@forged_validation_report
 def test_post_simulations_v13_discards_an_uploaded_validation_report(
     client_with_task_mock, auto_validate, tmp_path, auto, metadata
 ):

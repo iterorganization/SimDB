@@ -13,7 +13,7 @@ from simdb.remote.apis.v1_2.simulations import (
     SimulationPackage,
     SimulationTrace,
     ValidateSimulation,
-    _record_upload,
+    record_upload,
 )
 from simdb.remote.apis.v1_2.simulations import SimulationList as SimulationListV12
 from simdb.remote.core.auth import User, requires_auth
@@ -97,7 +97,7 @@ class SimulationList(SimulationListV12):
         simulation_data.simulation.outputs = FileDataList()
         simulation_data.simulation.inputs = FileDataList()
         simulation = models_sim.Simulation.from_data_model(simulation_data.simulation)
-        _record_upload(simulation, body, user)
+        record_upload(simulation, body, user)
 
         _set_alias(simulation, body.simulation.alias)
 

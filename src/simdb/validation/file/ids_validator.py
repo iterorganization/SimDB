@@ -1,11 +1,18 @@
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import TYPE_CHECKING, Dict, List, Optional, Sequence, Tuple, Union
 
 from simdb.imas.utils import SimDBUrl
 from simdb.validation.report import NODES_SHOWN, FileReport, IdsReport, RuleReport
 from simdb.validation.validator import ValidationError
 
 from .validator_base import FileValidatorBase
+
+if TYPE_CHECKING:
+    from imas_validator.validate.result import (
+        IDSValidationResult,
+        IDSValidationResultCollection,
+    )
+    from imas_validator.validate_options import ValidateOptions
 
 try:
     from imas_validator.validate.validate import validate
@@ -24,7 +31,7 @@ def _require_imas_validator() -> None:
         )
 
 
-def _split_list(value) -> List[str]:
+def _split_list(value: Union[str, Sequence[str], None]) -> List[str]:
     """Split a comma-separated option into its non-empty, stripped entries.
 
     An unset option is an empty string or None, which must not become the single empty
@@ -41,7 +48,7 @@ def _split_list(value) -> List[str]:
     return [item for item in cleaned if item]
 
 
-def _failure_message(result) -> str:
+def _failure_message(result: "IDSValidationResult") -> str:
     """Why RESULT failed: the rule's own message, or the exception it raised.
 
     The validator records a rule that raised with an empty message and the
@@ -56,7 +63,9 @@ def _failure_message(result) -> str:
     return ""
 
 
-def _file_report(uri: str, validation_result) -> FileReport:
+def _file_report(
+    uri: str, validation_result: "IDSValidationResultCollection"
+) -> FileReport:
     """Summarise an IMAS-Validator result collection per IDS and rule.
 
     The validator evaluates each rule on every node or time slice it covers,
@@ -138,7 +147,9 @@ class IdsValidator(FileValidatorBase):
             "rule_files": [],
         }
 
-    def validate_uri(self, uri: SimDBUrl, validate_options) -> Optional[FileReport]:
+    def validate_uri(
+        self, uri: SimDBUrl, validate_options: "ValidateOptions"
+    ) -> Optional[FileReport]:
         _require_imas_validator()
         if uri.scheme != "imas":
             # Skip non IMAS data
@@ -152,15 +163,15 @@ class IdsValidator(FileValidatorBase):
         path = qs.get("path")
         if not backend or not path:
             raise ValidationError(f"Cannot determine the backend and path of {uri}")
-        validate_uri = SimDBUrl.build(scheme="imas", path=backend, query=f"path={path}")
+        local_uri = SimDBUrl.build(scheme="imas", path=backend, query=f"path={path}")
 
         try:
             validate_output = validate(
-                imas_uri=validate_uri.encoded_string(),
+                imas_uri=local_uri.encoded_string(),
                 validate_options=validate_options,
             )
         except Exception as err:
-            raise ValidationError(f"Failed to validate {validate_uri}: {err}") from err
+            raise ValidationError(f"Failed to validate {local_uri}: {err}") from err
 
         # The report lists every rule that ran, whether it passed or failed.
         return _file_report(str(uri), validate_output)

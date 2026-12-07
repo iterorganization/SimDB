@@ -3,6 +3,7 @@ import uuid
 import pytest
 from conftest import (
     HEADERS,
+    forged_validation_report,
     generate_simulation_data,
     generate_simulation_file,
     post_simulation,
@@ -252,17 +253,7 @@ def test_post_simulations_uploaded_by(client):
     assert result.metadata.as_dict()["uploaded_by"] == "test-user"
 
 
-@pytest.mark.parametrize(
-    "metadata",
-    [
-        [{"element": "validation_report", "value": {"passed": True}}],
-        [
-            {"element": "validation_report.passed", "value": True},
-            {"element": "validation_report.written_by_client", "value": True},
-        ],
-    ],
-    ids=["nested", "flattened"],
-)
+@forged_validation_report
 def test_post_simulations_discards_an_uploaded_validation_report(client, metadata):
     """A client cannot supply the validation outcome: a report in the uploaded
     metadata is dropped, whether sent as one value or as flattened keys."""

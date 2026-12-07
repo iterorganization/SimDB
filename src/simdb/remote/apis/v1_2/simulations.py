@@ -76,7 +76,11 @@ def _update_simulation_status(
     _notify_status_change(simulation, old_status, user)
 
 
-def _notify_status_change(simulation: models_sim.Simulation, old_status, user) -> None:
+def _notify_status_change(
+    simulation: models_sim.Simulation,
+    old_status: Optional[models_sim.Simulation.Status],
+    user: User,
+) -> None:
     """Email the watchers of SIMULATION if its status is no longer OLD_STATUS."""
     status = simulation.status
     if status != old_status and len(list(simulation.watchers)) > 0:
@@ -115,7 +119,7 @@ def _validate(simulation, user) -> ValidationResult:
     )
 
 
-def _record_upload(
+def record_upload(
     simulation: models_sim.Simulation, body: SimulationPostData, user: User
 ) -> None:
     """Stamp SIMULATION with when and by whom it was uploaded.
@@ -277,7 +281,7 @@ class SimulationList(Resource):
         be requested; aliases ending in ``-`` or ``#`` are auto-numbered.
         """
         simulation = models_sim.Simulation.from_data_model(body.simulation)
-        _record_upload(simulation, body, user)
+        record_upload(simulation, body, user)
 
         alias = body.simulation.alias
         if alias is not None:

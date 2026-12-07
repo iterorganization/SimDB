@@ -27,6 +27,21 @@ CREDENTIALS = base64.b64encode(f"admin:{TEST_PASSWORD}".encode()).decode()
 HEADERS = {"Authorization": f"Basic {CREDENTIALS}"}
 
 SIMULATIONS = []
+
+# A validation report sent with the uploaded metadata, as one nested value or
+# as flattened keys. Only the server may record a validation outcome, so every
+# API version must drop both forms.
+forged_validation_report = pytest.mark.parametrize(
+    "metadata",
+    [
+        [{"element": "validation_report", "value": {"passed": True}}],
+        [
+            {"element": "validation_report.passed", "value": True},
+            {"element": "validation_report.written_by_client", "value": True},
+        ],
+    ],
+    ids=["nested", "flattened"],
+)
 for _ in range(100):
     SIMULATIONS.append(Simulation(Manifest()))
 
