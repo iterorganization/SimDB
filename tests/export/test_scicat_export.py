@@ -1,4 +1,5 @@
 import importlib.util
+import math
 from datetime import datetime, timezone
 from typing import Dict, List
 from uuid import UUID
@@ -6,6 +7,8 @@ from uuid import UUID
 import pytest
 
 from simdb.export.scicat import (
+    QUERY_BATCH_SIZE,
+    SCICAT_QUERY_LIMIT,
     ExportOptions,
     export_simulations,
     simulation_to_dataset,
@@ -86,7 +89,9 @@ class FakeSource:
 class QueryableFakeClient(FakeClient):
     """FakeClient plus the keyword query the exporter uses to find earlier exports.
 
-    Scitacean's FakeClient does not implement ``query_datasets``.
+    Scitacean's FakeClient does not implement ``query_datasets``. Like SciCat, a
+    dataset matches if it has any of the keywords, and a query with no limit
+    returns at most ``SCICAT_QUERY_LIMIT`` datasets.
     """
 
     def __init__(self):
@@ -100,7 +105,8 @@ class QueryableFakeClient(FakeClient):
         def query_datasets(fields, **_kwargs):
             self.queries += 1
             wanted = set(fields["keywords"])
-            return [d for d in datasets.values() if wanted <= set(d.keywords or [])]
+            matches = [d for d in datasets.values() if wanted & set(d.keywords or [])]
+            return matches[:SCICAT_QUERY_LIMIT]
 
         scicat.query_datasets = query_datasets  # type: ignore[method-assign]
 
@@ -203,7 +209,9 @@ def test_export_uploads_every_simulation_and_links_parents():
 
 @requires_scitacean
 def test_export_is_idempotent():
-    source = FakeSource([_sim(PARENT_UUID, "parent")])
+    # More simulations than one SciCat query returns, so the lookup must batch.
+    sims = [_sim(UUID(int=i + 1), f"sim{i}") for i in range(SCICAT_QUERY_LIMIT + 20)]
+    source = FakeSource(sims)
     client = QueryableFakeClient()
 
     export_simulations(source, client, OPTIONS)
@@ -211,13 +219,13 @@ def test_export_is_idempotent():
     client.queries = 0
     report = export_simulations(source, client, OPTIONS)
 
-    assert len(client.datasets) == 1
-    assert report.skipped == [str(PARENT_UUID)]
+    assert len(client.datasets) == len(sims)
+    assert len(report.skipped) == len(sims)
     assert report.exported == []
     # Already-exported simulations are skipped before fetching their details,
-    # and SciCat is searched once per run, not once per simulation.
+    # and SciCat is searched per batch, not once per simulation.
     assert source.fetched == []
-    assert client.queries == 1
+    assert client.queries == math.ceil(len(sims) / QUERY_BATCH_SIZE)
 
 
 @requires_scitacean

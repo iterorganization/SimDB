@@ -58,8 +58,8 @@ SciCat assigns its own PIDs, so the SimDB UUID is kept in
 
 ## Running it again
 
-At the start, the exporter asks SciCat once for every dataset with the `simdb`
-keyword and reads their `simdb:<uuid>` keywords. Those simulations are skipped
+At the start, the exporter looks up the `simdb:<uuid>` keyword of every listed
+simulation in SciCat, 50 simulations per query. Those found are skipped
 without fetching them from SimDB, so a re-run only costs time for new
 simulations. It does not update datasets that were exported earlier.
 

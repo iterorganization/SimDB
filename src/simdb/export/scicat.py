@@ -46,6 +46,13 @@ INSTALL_HINT = "SciCat export needs Scitacean: pip install 'imas-simdb[scicat]'"
 SIMDB_KEYWORD = "simdb"
 """Keyword on every exported dataset; ``simdb:<uuid>`` identifies one simulation."""
 
+SCICAT_QUERY_LIMIT = 100
+"""Most datasets SciCat returns for a query that sets no limit."""
+
+QUERY_BATCH_SIZE = 50
+"""Simulations looked up per SciCat query. Kept below ``SCICAT_QUERY_LIMIT`` so a
+simulation that was exported more than once does not push a batch over it."""
+
 
 class SimulationSource(Protocol):
     """Where the exporter reads simulations from (normally a SimDB server)."""
@@ -163,17 +170,18 @@ def export_simulations(
 ) -> ExportReport:
     """Export every simulation from ``source`` to SciCat.
 
-    SciCat is searched once, up front, for everything exported earlier; those
-    simulations are skipped without fetching their details from SimDB. The rest are
+    SciCat is searched up front, in batches, for the simulations exported earlier;
+    those are skipped without fetching their details from SimDB. The rest are
     exported oldest first and always after their parents, so a child's
     ``inputDatasets`` can point at them. One failing simulation does not stop the
     others; see ``ExportReport.failed``.
     """
     report = ExportReport()
     # SimDB UUID -> SciCat PID, for earlier runs and (as it goes) this one.
-    pids = _exported_pids(client)
+    sim_ids = source.list_simulation_ids()
+    pids = _exported_pids(client, sim_ids)
     sims: List[SimulationDataResponse] = []
-    for sim_id in source.list_simulation_ids():
+    for sim_id in sim_ids:
         if sim_id in pids:
             report.skipped.append(sim_id)
             continue
@@ -181,6 +189,9 @@ def export_simulations(
             sims.append(source.get_simulation(sim_id))
         except Exception as err:  # report and continue with the rest
             report.failed[sim_id] = f"could not read from SimDB: {err}"
+    # Parents outside this run may have been exported by an earlier one.
+    other_parents = {str(p.uuid) for s in sims for p in s.parents} - set(sim_ids)
+    pids.update(_exported_pids(client, sorted(other_parents)))
     for sim in _parents_first(sims):
         sim_uuid = str(sim.uuid)
         try:
@@ -224,14 +235,29 @@ def _parents_first(
     return ordered
 
 
-def _exported_pids(client: "Client") -> Dict[str, str]:
-    """SimDB UUID -> SciCat PID for every dataset exported earlier, in one query."""
-    prefix = uuid_keyword("")
+def _exported_pids(client: "Client", sim_ids: Sequence[str]) -> Dict[str, str]:
+    """SimDB UUID -> SciCat PID for those of ``sim_ids`` exported earlier.
+
+    SciCat caps a query at ``SCICAT_QUERY_LIMIT`` results, so the ``simdb:<uuid>``
+    keywords are looked up ``QUERY_BATCH_SIZE`` at a time. A dataset matches if it
+    has any of the keywords in the batch.
+    """
+    sim_by_keyword = {uuid_keyword(sim_id): sim_id for sim_id in sim_ids}
+    keywords = list(sim_by_keyword)
     pids: Dict[str, str] = {}
-    for dataset in client.scicat.query_datasets({"keywords": [SIMDB_KEYWORD]}):
-        for keyword in dataset.keywords or []:
-            if keyword.startswith(prefix):
-                pids[keyword[len(prefix) :]] = str(dataset.pid)
+    for start in range(0, len(keywords), QUERY_BATCH_SIZE):
+        batch = keywords[start : start + QUERY_BATCH_SIZE]
+        datasets = client.scicat.query_datasets({"keywords": batch})
+        if len(datasets) >= SCICAT_QUERY_LIMIT:
+            raise ExportError(
+                f"SciCat returned {len(datasets)} datasets for {len(batch)} "
+                "simulations, so the results may be cut off. Remove duplicate "
+                "datasets from SciCat before exporting again."
+            )
+        for dataset in datasets:
+            for keyword in dataset.keywords or []:
+                if keyword in sim_by_keyword:
+                    pids.setdefault(sim_by_keyword[keyword], str(dataset.pid))
     return pids
 
 
