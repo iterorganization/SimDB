@@ -265,12 +265,8 @@ def test_post_simulations_discards_an_uploaded_validation_report(client, metadat
     rv_get = client.get(
         f"/v1.2/simulation/{simulation_data.simulation.uuid.hex}", headers=HEADERS
     )
-    result = SimulationDataResponse.model_validate(rv_get.json)
-    assert not [
-        key
-        for key in result.metadata.as_dict()
-        if key.split(".")[0] == "validation_report"
-    ]
+    metadata = SimulationDataResponse.model_validate(rv_get.json).metadata.as_dict()
+    assert not any(key.split(".")[0] == "validation_report" for key in metadata)
 
 
 def test_get_simulations_basic(client):

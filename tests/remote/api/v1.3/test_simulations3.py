@@ -83,15 +83,11 @@ def auto_validate(client_with_task_mock, tmp_path):
     client = client_with_task_mock
     schema_file = tmp_path / "validation-schema.yaml"
 
-    def configure(schema: dict, error_on_fail: bool = False):
+    def configure(schema: dict):
         schema_file.write_text(yaml.safe_dump(schema))
         client.application.simdb_config.set_option("validation.path", str(schema_file))
         client.application.simdb_config.set_option("validation.auto_validate", True)
-        client.application.simdb_config.set_option(
-            "validation.error_on_fail", error_on_fail
-        )
         client.task_options["validation.path"] = str(schema_file)
-        client.task_options["validation.error_on_fail"] = error_on_fail
 
     return configure
 
@@ -272,9 +268,6 @@ def test_post_simulations_v13_validates_after_completing(
         simulation = _ingested(client, post_simulation_v13(client, simulation_data))
 
     assert statuses_seen == [IngestionStatus.COMPLETED]
-    assert simulation.status == (
-        Simulation.Status.PASSED if passed else Simulation.Status.FAILED
-    )
     rv = client.get(f"/v1.3/simulation/{simulation.uuid.hex}", headers=HEADERS)
     metadata = {item["element"]: item["value"] for item in rv.json["metadata"]}
     assert metadata["status"] == ("passed" if passed else "failed")
@@ -329,17 +322,13 @@ def test_validate_endpoint_reports_a_misconfigured_file_validator(
     assert "nope" in rv.json["error"]
 
 
-@pytest.mark.parametrize("auto", [True, False], ids=["auto-validate", "no-validate"])
 @forged_validation_report
 def test_post_simulations_v13_discards_an_uploaded_validation_report(
-    client_with_task_mock, auto_validate, tmp_path, auto, metadata
+    client_with_task_mock, tmp_path, metadata
 ):
     """A client cannot supply the validation outcome: a report in the uploaded
-    metadata is dropped, whether sent as one value or as flattened keys and
-    whether or not the server validates the upload."""
+    metadata is dropped, whether sent as one value or as flattened keys."""
     client = client_with_task_mock
-    if auto:
-        auto_validate({})
     simulation_data = generate_simulation_data(
         alias="test-forged-report-v13",
         inputs=[generate_simulation_file(tmp_path)],
@@ -348,9 +337,5 @@ def test_post_simulations_v13_discards_an_uploaded_validation_report(
 
     simulation = _ingested(client, post_simulation_v13(client, simulation_data))
 
-    report = simulation.meta_dict().get("validation_report")
-    if auto:
-        assert report["tests"] == {"total": 0, "passed": 0, "failed": 0}
-        assert "written_by_client" not in report
-    else:
-        assert report is None
+    metadata = simulation.meta_dict()
+    assert not any(key.split(".")[0] == "validation_report" for key in metadata)

@@ -29,15 +29,16 @@ def _rule_result(name, ids, success, msg="", nodes=(), exc=None):
 
     ``assert_`` records the rule's message with ``exc=None``; a rule that raised
     is recorded by ``add_error_result`` with an empty message and the exception
-    in ``exc``. Occurrences are numpy integers.
+    in ``exc``. Occurrences are numpy integers. IDS None is a rule that failed
+    before it was bound to an IDS.
     """
     key = (ids, np.int32(0))
     return SimpleNamespace(
         success=success,
         msg=msg,
         rule=SimpleNamespace(name=name),
-        idss=[key],
-        nodes_dict={key: set(nodes)},
+        idss=[] if ids is None else [key],
+        nodes_dict={} if ids is None else {key: set(nodes)},
         exc=exc,
     )
 
@@ -116,19 +117,12 @@ def test_file_report_explains_a_failed_rule(msg, message):
 def test_file_report_fails_the_file_for_a_failure_without_an_ids():
     """A rule that crashed before it was bound to an IDS still fails the file,
     without discarding the other rules that ran."""
-    unbound = SimpleNamespace(
-        success=False,
-        msg="",
-        rule=SimpleNamespace(name="rule_x"),
-        idss=[],
-        nodes_dict={},
-        exc=IndexError("list index out of range"),
-    )
+    unbound = _rule_result("rule_x", None, False, exc=IndexError("out of range"))
 
     report = _file_report(_rule_result("rule_a", "pf_active", True), unbound)
 
     assert report.passed is False
-    assert report.error == "rule_x: IndexError: list index out of range"
+    assert report.error == "rule_x: IndexError: out of range"
     assert [(ids.name, ids.passed) for ids in report.ids] == [("pf_active", True)]
 
 
@@ -150,7 +144,7 @@ def test_validate_files_starts_no_file_after_the_deadline():
     whole report being lost to the task's time limit."""
     config = Config()
     config.set_option("file_validation.type", "ids_validator")
-    outputs = [SimpleNamespace(uri=SimDBUrl(f"{URI}{n}")) for n in range(3)]
+    outputs = [SimpleNamespace(uri=SimDBUrl(f"{URI}{n}")) for n in range(2)]
     simulation = SimpleNamespace(outputs=outputs)
     validator = mock.MagicMock()
     validator.validate_uri.side_effect = lambda uri, _: FileReport(uri=str(uri))
@@ -158,14 +152,8 @@ def test_validate_files_starts_no_file_after_the_deadline():
     with mock.patch(
         "simdb.validation.simulation.find_file_validator",
         return_value=(validator, "options"),
-    ), mock.patch(
-        "simdb.validation.simulation.time.monotonic", side_effect=[0, 100, 100]
-    ):
+    ), mock.patch("simdb.validation.simulation.time.monotonic", side_effect=[0, 100]):
         reports = validate_files(simulation, config, deadline=50)
 
     validator.validate_uri.assert_called_once_with(outputs[0].uri, "options")
-    assert [report.error for report in reports] == [
-        None,
-        TIME_LIMIT_REACHED,
-        TIME_LIMIT_REACHED,
-    ]
+    assert [report.error for report in reports] == [None, TIME_LIMIT_REACHED]

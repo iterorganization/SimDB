@@ -317,15 +317,13 @@ def test_validate_simulation_task_stops_starting_files_before_the_soft_limit(
     """The validation gets a deadline that leaves time to record the report
     before Celery's soft time limit interrupts the task."""
     env = task_environment
-    report = ValidationReport()
-
     celery_app = mock.MagicMock()
     celery_app.conf.get.return_value = 3600
 
     with mock.patch.object(simdb_tasks, "celery_app", celery_app), mock.patch(
         "simdb.workers.tasks.time.monotonic", return_value=1000
     ), mock.patch(
-        "simdb.workers.tasks.validate_simulation", return_value=report
+        "simdb.workers.tasks.validate_simulation", return_value=ValidationReport()
     ) as validate:
         validate_simulation_task(env["simulation_uuid"])
 

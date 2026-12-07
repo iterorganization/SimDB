@@ -27,6 +27,9 @@ CREDENTIALS = base64.b64encode(f"admin:{TEST_PASSWORD}".encode()).decode()
 HEADERS = {"Authorization": f"Basic {CREDENTIALS}"}
 
 SIMULATIONS = []
+for _ in range(100):
+    SIMULATIONS.append(Simulation(Manifest()))
+
 
 # A validation report sent with the uploaded metadata, as one nested value or
 # as flattened keys. Only the server may record a validation outcome, so every
@@ -42,8 +45,6 @@ forged_validation_report = pytest.mark.parametrize(
     ],
     ids=["nested", "flattened"],
 )
-for _ in range(100):
-    SIMULATIONS.append(Simulation(Manifest()))
 
 
 @pytest.fixture(scope="function")
