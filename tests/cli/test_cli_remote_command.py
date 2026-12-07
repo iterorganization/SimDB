@@ -565,7 +565,9 @@ def test_scicat_export_hands_the_options_to_the_exporter(invoke):
         )
 
     assert result.exit_code == 1, result.output
-    from_token.assert_called_once_with(url="https://scicat.test/api/v3", token="secret")
+    from_token.assert_called_once_with(
+        url="https://scicat.test/api/v3", token="secret", allow_http=False
+    )
     (source, client, options), kwargs = export_simulations.call_args
     assert isinstance(source, RemoteSource)
     assert client is from_token.return_value

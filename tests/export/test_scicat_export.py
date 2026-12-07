@@ -2,6 +2,7 @@ import importlib.util
 import math
 from datetime import datetime, timezone
 from typing import Dict, List
+from unittest import mock
 from uuid import UUID
 
 import pytest
@@ -10,6 +11,7 @@ from simdb.export.scicat import (
     QUERY_BATCH_SIZE,
     SCICAT_QUERY_LIMIT,
     ExportOptions,
+    connect,
     export_simulations,
     simulation_to_dataset,
 )
@@ -113,6 +115,22 @@ class QueryableFakeClient(FakeClient):
 
 def _exported(client) -> Dict[str, object]:
     return {d.scientificMetadata["simdb"]["uuid"]: d for d in client.datasets.values()}
+
+
+@requires_scitacean
+@pytest.mark.parametrize(
+    ("url", "allow_http"),
+    [
+        ("https://scicat.example.org/api/v3", False),
+        ("http://scicat.example.org/api/v3", False),
+        ("http://localhost:3000/api/v3", True),
+        ("http://127.0.0.1:3000/api/v3", True),
+    ],
+)
+def test_plain_http_is_allowed_only_for_a_local_scicat(url, allow_http):
+    with mock.patch("scitacean.Client.from_token") as from_token:
+        connect(url, "token")
+    from_token.assert_called_once_with(url=url, token="token", allow_http=allow_http)
 
 
 @requires_scitacean

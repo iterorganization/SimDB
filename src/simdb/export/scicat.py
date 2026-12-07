@@ -24,6 +24,7 @@ from typing import (
     Protocol,
     Sequence,
 )
+from urllib.parse import urlparse
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
@@ -107,10 +108,19 @@ def uuid_keyword(sim_uuid: Any) -> str:
     return f"{SIMDB_KEYWORD}:{sim_uuid}"
 
 
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
+"""Hosts a SciCat URL may reach over plain HTTP, e.g. a local test server."""
+
+
 def connect(url: str, token: str) -> "Client":
-    """Log in to the SciCat API at ``url`` with an API token."""
+    """Log in to the SciCat API at ``url`` with an API token.
+
+    Scitacean only accepts HTTPS URLs unless told otherwise; plain HTTP is allowed
+    for a SciCat running on this machine.
+    """
     _require_scitacean()
-    return Client.from_token(url=url, token=token)
+    allow_http = urlparse(url).hostname in LOCAL_HOSTS
+    return Client.from_token(url=url, token=token, allow_http=allow_http)
 
 
 def simulation_to_dataset(
