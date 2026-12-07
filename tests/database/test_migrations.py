@@ -134,7 +134,9 @@ def test_metadata_migration_ranges_ignore_nan_inf_and_imas_empty_samples(tmp_pat
     metadata = _migrate_pickled_metadata(
         tmp_path,
         {
-            "global_quantities.li_3.value": np.array([np.nan, 0.8, 1.2, np.inf]),
+            "global_quantities.li_3.value": np.array(
+                [np.nan, -np.inf, 0.8, 1.2, np.inf]
+            ),
             "global_quantities.ip.value": np.array([FLOAT_MISSING_VALUE, -2.0, 3.0]),
             "time_slice.boundary.type": np.array([INT_MISSING_VALUE, 1, 4]),
         },
@@ -159,3 +161,10 @@ def test_metadata_migration_drops_arrays_without_valid_samples(tmp_path):
 
     assert "global_quantities.li_3.value" not in metadata
     assert metadata["global_quantities.ip.value"] == {"min": 1.0, "max": 2.0}
+
+
+def test_metadata_migration_keeps_string_lists(tmp_path):
+    """Ingest stores the IDS names as a list of strings, which has no range."""
+    metadata = _migrate_pickled_metadata(tmp_path, {"ids": ["summary", "equilibrium"]})
+
+    assert metadata["ids"] == ["summary", "equilibrium"]

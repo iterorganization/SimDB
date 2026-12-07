@@ -34,15 +34,15 @@ _NO_VALID_SAMPLES = object()
 def _valid_samples_range(value: np.ndarray) -> Any:
     """Return the min/max of an array, skipping NaN, +/-inf and IMAS empty samples.
 
-    Numeric bounds are floats, as ingest stores them. Non-numeric arrays keep all
-    their samples.
+    Numeric bounds are floats, as ingest stores them. Non-numeric arrays, such as the
+    list of IDS names, stay lists, as ingest keeps them.
     """
     if np.issubdtype(value.dtype, np.integer):
         valid = value[value != _INT_MISSING_VALUE].astype(float)
     elif np.issubdtype(value.dtype, np.floating):
         valid = value[np.isfinite(value) & (value != _FLOAT_MISSING_VALUE)]
     else:
-        valid = value
+        return [_make_json_serializable(v) for v in value.tolist()]
     if valid.size == 0:
         return _NO_VALID_SAMPLES
     return {
@@ -66,8 +66,7 @@ def _make_json_serializable(value: Any) -> Any:
     if isinstance(value, (list, tuple)):
         return _make_json_serializable(np.array(value))
     if isinstance(value, dict):
-        serialized = {str(k): _make_json_serializable(v) for k, v in value.items()}
-        return {k: v for k, v in serialized.items() if v is not _NO_VALID_SAMPLES}
+        return {str(k): _make_json_serializable(v) for k, v in value.items()}
     if isinstance(value, np.ndarray) and value.size > 0:
         return _valid_samples_range(value)
     return str(value)
