@@ -25,6 +25,7 @@ from simdb.remote.models import (
     SimulationDataResponse,
     SimulationTraceData,
     coerce_ids_list,
+    is_invalid_number,
 )
 
 if "sphinx" in sys.modules:
@@ -255,6 +256,8 @@ class Simulation(Base):
         flattened_dict = flatten_dict(manifest.metadata)
 
         for key, value in flattened_dict.items():
+            if is_invalid_number(value):
+                continue
             self.set_meta(key, value)
         if not self.find_meta("status"):
             self.set_meta("status", Simulation.Status.NOT_VALIDATED.value)

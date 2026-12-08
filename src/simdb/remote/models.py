@@ -86,6 +86,13 @@ def _is_empty_int(value: Any) -> bool:
     return isinstance(value, (int, np.integer)) and value == INT_MISSING_VALUE
 
 
+def is_invalid_number(value: Any) -> bool:
+    """Return True for a NaN, +/-inf or IMAS empty number: ingest does not record it."""
+    if isinstance(value, (float, np.floating)):
+        return not _is_valid_float(value)
+    return _is_empty_int(value)
+
+
 def _array_to_range(value: Any) -> Any:
     """Convert a numpy array or list to a RangeValue if it contains numeric data."""
     if value is None:
