@@ -25,6 +25,7 @@ from simdb.validation import ValidationError, Validator
 from . import check_meta_args, pass_config, query_help
 from .utils import (
     is_numeric_1d,
+    metadata_key_types,
     no_results_hints,
     print_quantity,
     print_simulations,
@@ -554,12 +555,17 @@ def simulation_query(
 
     db = get_local_db(config)
     simulations = db.query_meta(parsed_constraints)
+    hints: List[str] = []
+    if not simulations:
+        hints = no_results_hints(
+            constraints, metadata_key_types(db.list_metadata_keys())
+        )
     print_simulations(
         simulations,
         verbose=config.verbose,
         metadata_names=names,
         show_uuid=show_uuid,
-        hints=no_results_hints(constraints),
+        hints=hints,
     )
 
 

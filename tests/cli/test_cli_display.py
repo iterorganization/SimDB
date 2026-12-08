@@ -12,6 +12,7 @@ from rich.console import Console
 from simdb.cli.commands import utils
 from simdb.cli.commands.utils import (
     is_numeric_1d,
+    metadata_key_types,
     no_results_hints,
     print_quantity,
     print_simulations,
@@ -338,26 +339,59 @@ def test_print_trace_handles_a_replacement_without_a_reason(capsys):
     assert "reason" not in output
 
 
+# Types as reported by PostgreSQL (r0, version, machine) and SQLite (b0, date).
+KEY_TYPES = metadata_key_types(
+    [
+        {"name": "r0", "type": "number"},
+        {"name": "b0", "type": "float"},
+        {"name": "ip", "type": "Range"},
+        {"name": "ids_properties.version_put.data_dictionary", "type": "string"},
+        {"name": "ids_properties.creation_date", "type": "String"},
+        {"name": "machine", "type": "string"},
+        {"name": "mixed", "type": "number"},
+        {"name": "mixed", "type": "string"},
+    ]
+)
+
+
 @pytest.mark.parametrize(
     "constraint, expected",
     [
         ("r0=in:6.2", "only searches text"),
-        ("r0=ni:6", "only searches text"),
-        ("ids_properties.creation_date=ge:2026", "text such as dates is skipped"),
-        ("ids_properties.creation_date=ge:2026-01-01", "ISO format"),
-        ("r0=le:A", "numbers never match"),
+        ("b0=ni:6", "only searches text"),
+        ("ids_properties.creation_date=ge:2026", "holds text, but a number"),
+        ("r0=le:A", "holds numbers, but a text value"),
+        ("ip=gt:high", "holds numbers, but a text value"),
+        ("r1=lt:3", "no simulation has this metadata key"),
     ],
 )
 def test_no_results_hints_explain_type_mismatch(constraint, expected):
-    (hint,) = no_results_hints([constraint])
+    (hint,) = no_results_hints([constraint], KEY_TYPES)
     assert expected in hint
 
 
 @pytest.mark.parametrize(
-    "constraint", ["machine=in:iter", "alias=in:5", "r0=eq:6", "r0=bad:1"]
+    "constraint",
+    [
+        # Text compared with text: an empty result is simply the answer.
+        "ids_properties.version_put.data_dictionary=lt:3.37.0",
+        "ids_properties.creation_date=ge:2026-01-01",
+        "machine=in:iter",
+        "machine=in:5",
+        "r0=lt:3",
+        "mixed=lt:A",
+        "mixed=lt:3",
+        "alias=in:5",
+        "r0=eq:6",
+        "r0=bad:1",
+    ],
 )
-def test_no_results_hints_skip_ordinary_constraints(constraint):
-    assert no_results_hints([constraint]) == []
+def test_no_results_hints_skip_constraints_that_can_match(constraint):
+    assert no_results_hints([constraint], KEY_TYPES) == []
+
+
+def test_no_results_hints_need_key_types():
+    assert no_results_hints(["r0=le:A", "r1=lt:3"]) == []
 
 
 def test_print_simulations_prints_hints_only_when_empty(capsys):
