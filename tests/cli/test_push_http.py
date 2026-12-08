@@ -138,12 +138,22 @@ def test_expand_directories_http_skips_subfolders_of_an_imas_folder(tmp_path):
     assert [local_path for _, local_path, _ in result] == [imas_dir / "master.h5"]
 
 
+@pytest.mark.parametrize(
+    "folder_contents",
+    [
+        pytest.param([], id="empty"),
+        pytest.param(["ids_001.tree"], id="other-backend-only"),
+        pytest.param(["old/master.h5"], id="backend-files-only-in-subfolder"),
+    ],
+)
 def test_expand_directories_http_rejects_an_imas_folder_without_backend_files(
-    tmp_path,
+    tmp_path, folder_contents
 ):
     imas_dir = tmp_path / "run"
     imas_dir.mkdir()
-    (imas_dir / "ids_001.tree").write_text("mdsplus")
+    for name in folder_contents:
+        (imas_dir / name).parent.mkdir(parents=True, exist_ok=True)
+        (imas_dir / name).write_text(name)
 
     with pytest.raises(APIError, match="does not contain any files"):
         _expand_directories_http([_hdf5_file_data(imas_dir)], uuid.uuid4())
