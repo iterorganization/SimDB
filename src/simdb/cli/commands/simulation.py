@@ -552,7 +552,10 @@ def simulation_query(
     names += meta
 
     # Date comparison
-    db_constraints, date_constraints = split_date_constraints(constraints)
+    try:
+        db_constraints, date_constraints = split_date_constraints(constraints)
+    except ValueError as err:
+        raise click.ClickException(str(err)) from None
     parsed_constraints: List[Tuple[str, str, QueryType]] = []
     for constraint in db_constraints:
         key, value = constraint.split("=")

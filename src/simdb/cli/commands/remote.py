@@ -489,7 +489,10 @@ def remote_query(
             raise click.ClickException(f"Invalid constraint {constraint}.")
 
     # Date comparison
-    server_constraints, date_constraints = split_date_constraints(constraints)
+    try:
+        server_constraints, date_constraints = split_date_constraints(constraints)
+    except ValueError as err:
+        raise click.ClickException(str(err)) from None
     if date_constraints:
         simulations = api.query_simulations(server_constraints, meta, 0)
         simulations, date_notes = filter_by_dates(simulations, date_constraints)
