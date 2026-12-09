@@ -532,27 +532,11 @@ def _expand_directories_http(
     existing copy step strips the common root exactly as it does for local
     push.
     """
-    result: List[Tuple[FileData, Path, str]] = []
-    for file in files:
-        file_uri = SimDBUrl(file.uri)
-        if file_uri.path is None:
-            raise ValueError("File has no associated path")
-        file_path = Path(file_uri.path)
-        if file_uri.scheme == "imas":
-            qs = dict(file_uri.query_params())
-            path = qs.get("path")
-            if path is None:
-                raise ValueError("IMAS uri has not path set")
-            file_path = Path(path)
-
-        if file_path.is_dir():
-            for sub_file in file_path.iterdir():
-                if sub_file.is_dir():
-                    raise ValueError("Nested directory found")
-                result.append(_make_http_entry(file, sub_file, sim_uuid))
-        else:
-            result.append(_make_http_entry(file, file_path, sim_uuid))
-    return result
+    return [
+        _make_http_entry(file, source, sim_uuid)
+        for file in files
+        for source in _source_files(file)
+    ]
 
 
 def _make_http_entry(
