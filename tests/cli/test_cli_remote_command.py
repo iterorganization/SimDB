@@ -242,6 +242,57 @@ def test_query_forwards_the_constraints(invoke, api_call):
     assert query_simulations.call_args.args == (constraints, (), 100)
 
 
+def test_query_compares_dates_in_the_cli(invoke, api_call):
+    key = "ids_properties.creation_date"
+    query_simulations = api_call(
+        "query_simulations",
+        return_value=[
+            make_simulation("new", meta={key: "24/06/2026 15:52"}),
+            make_simulation("old", meta={key: "28/08/2024 09:05"}),
+            make_simulation("newer", meta={key: "2026-06-03"}),
+        ],
+    )
+
+    result = invoke("remote", "query", f"{key}=gt:2026-01-01", "-l", "1")
+
+    assert result.exit_code == 0, result.output
+    assert query_simulations.call_args.args == ([f"{key}=exist:"], (), 0)
+    assert "new " in result.output
+    assert "old" not in result.output
+    assert "newer" not in result.output
+
+
+@pytest.mark.parametrize("value", ["01/01/2026", "01-01-2026"])
+def test_query_compares_day_first_query_dates(invoke, api_call, value):
+    key = "ids_properties.creation_date"
+    query_simulations = api_call(
+        "query_simulations",
+        return_value=[
+            make_simulation("new", meta={key: "16/03/2026 18:07"}),
+            make_simulation("old-compact", meta={key: "20250206 134649.162  +0100"}),
+            make_simulation("old-day-first", meta={key: "13/04/2023 14:00"}),
+            make_simulation("old-iso", meta={key: "2020-02-13 00:36:35"}),
+        ],
+    )
+
+    result = invoke("remote", "query", f"{key}=ge:{value}")
+
+    assert result.exit_code == 0, result.output
+    assert query_simulations.call_args.args == ([f"{key}=exist:"], (), 0)
+    assert "new" in result.output
+    assert "old" not in result.output
+
+
+def test_query_rejects_an_invalid_date(invoke, api_call):
+    query_simulations = api_call("query_simulations", return_value=[])
+
+    result = invoke("remote", "query", "ids_properties.creation_date=gt:31/02/2026")
+
+    assert result.exit_code != 0
+    assert "Invalid date '31/02/2026'" in result.output
+    query_simulations.assert_not_called()
+
+
 def test_query_shows_the_extra_columns_when_verbose(invoke, api_call):
     api_call(
         "query_simulations",

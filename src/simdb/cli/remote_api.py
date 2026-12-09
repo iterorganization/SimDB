@@ -70,6 +70,7 @@ from simdb.remote.models import (
     MetadataDataList,
     MetadataDeleteData,
     MetadataDeleteResponse,
+    MetadataKeyInfoList,
     MetadataPatchData,
     MetadataValue,
     PaginatedResponse,
@@ -1094,6 +1095,14 @@ class RemoteAPI:
     def get_upload_options(self) -> UploadOptions:
         res = self.get("upload_options")
         return UploadOptions.model_validate_json(res.content)
+
+    @versioned_method("v1.2", "v1.3")
+    @try_request
+    def list_metadata_keys(self) -> List[Dict[str, str]]:
+        """List each metadata key on the server with the type of its values."""
+        res = self.get("metadata")
+        keys = MetadataKeyInfoList.model_validate_json(res.content).root
+        return [key.model_dump() for key in keys]
 
     @versioned_method("v1.2", "v1.3")
     @try_request

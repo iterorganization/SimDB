@@ -1,5 +1,6 @@
 import contextlib
 import json
+import operator
 import shutil
 import sys
 import uuid
@@ -15,7 +16,16 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from alembic.script import ScriptDirectory
 from rich.prompt import Confirm
-from sqlalchemy import Float, String, Text, create_engine, func, text
+from sqlalchemy import (
+    Float,
+    String,
+    Text,
+    case,
+    create_engine,
+    false,
+    func,
+    text,
+)
 from sqlalchemy import and_ as sql_and
 from sqlalchemy import cast as sql_cast
 from sqlalchemy import or_ as sql_or
@@ -557,51 +567,139 @@ class Database:
                 return op(json_access, compare_value)
             return op(func.cast(json_access, String), compare_value)
 
-        def _number_cmp(cmp_op):
+        def _is_number():
+            if dialect == "postgresql":
+                return func.jsonb_typeof(json_obj) == "number"
+            return func.json_type(column, f'$."{key}"').in_(["integer", "real"])
+
+        def _is_range():
             if dialect == "postgresql":
                 return sql_and(
-                    func.jsonb_typeof(json_obj) == "number",
-                    cmp_op(),
+                    func.jsonb_typeof(json_obj) == "object",
+                    func.jsonb_typeof(json_obj.op("->")("min")) == "number",
+                    func.jsonb_typeof(json_obj.op("->")("max")) == "number",
                 )
+            numeric = ["integer", "real"]
             return sql_and(
-                func.json_type(func.json_extract(column, f'$."{key}"')).in_(
-                    ["integer", "real"]
-                ),
-                cmp_op(),
+                func.json_type(column, f'$."{key}"') == "object",
+                func.json_type(column, f'$."{key}".min').in_(numeric),
+                func.json_type(column, f'$."{key}".max').in_(numeric),
             )
+
+        def _is_string():
+            if dialect == "postgresql":
+                return func.jsonb_typeof(json_obj) == "string"
+            return func.json_type(column, f'$."{key}"') == "text"
+
+        def _number_cmp(cmp_op):
+            return sql_and(_is_number(), cmp_op())
 
         def _num_with_op(cmp_op):
             if cmp_float is None:
                 return None
             return _number_cmp(cmp_op)
 
+        def _range_cmp(cmp_op, otherwise=None):
+            if cmp_float is None:
+                return None
+            is_range = _is_range()
+            low = sql_cast(json_min, Float)
+            high = sql_cast(json_max, Float)
+            if otherwise is None:
+                otherwise = false()
+            return case((is_range, cmp_op(low, high)), else_=otherwise)
+
+        def _scalar_or_range(scalar, range_):
+            if scalar is None:
+                return range_
+            if range_ is None:
+                return scalar
+            return sql_or(scalar, range_)
+
+        ordering_ops = {
+            QueryType.GT: operator.gt,
+            QueryType.GE: operator.ge,
+            QueryType.LT: operator.lt,
+            QueryType.LE: operator.le,
+            QueryType.AGT: operator.gt,
+            QueryType.AGE: operator.ge,
+            QueryType.ALT: operator.lt,
+            QueryType.ALE: operator.le,
+        }
+        if cmp_float is None and query_type in ordering_ops:
+            # Non-numeric VALUE: compare strings alphabetically, never numbers.
+            op = ordering_ops[query_type]
+            return case(
+                (_is_string(), _string_cmp(lambda a, b: op(func.lower(a), b.lower()))),
+                else_=false(),
+            )
+
+        # On a {min, max} range: eq/in = inside, ne/ni = outside, gt/lt = whole range.
         if query_type == QueryType.EQ:
-            return _string_cmp(lambda a, b: a == b)
+            return _scalar_or_range(
+                _string_cmp(lambda a, b: func.lower(a) == b.lower()),
+                # Every value in the range equals VALUE: same as ge + le.
+                _range_cmp(lambda lo, hi: sql_and(lo >= cmp_float, hi <= cmp_float)),
+            )
         elif query_type == QueryType.NE:
-            return _string_cmp(lambda a, b: a != b)
-        elif query_type == QueryType.IN:
-            return _string_cmp(lambda a, b: a.ilike(f"%{b}%"))
-        elif query_type == QueryType.NI:
-            return _string_cmp(lambda a, b: a.notilike(f"%{b}%"))
+            scalar_ne = _string_cmp(lambda a, b: func.lower(a) != b.lower())
+            range_ne = _range_cmp(
+                # Opposite of eq: some value in the range differs from VALUE.
+                lambda lo, hi: sql_or(lo < cmp_float, hi > cmp_float),
+                otherwise=scalar_ne,
+            )
+            return scalar_ne if range_ne is None else range_ne
+        elif query_type in (QueryType.IN, QueryType.NI):
+            # Substring match on text only; numbers and ranges never match.
+            if query_type == QueryType.NI:
+                text_cmp = _string_cmp(lambda a, b: a.notilike(f"%{b}%"))
+            else:
+                text_cmp = _string_cmp(lambda a, b: a.ilike(f"%{b}%"))
+            return case(
+                (sql_or(_is_range(), _is_number()), false()),
+                else_=text_cmp,
+            )
         elif query_type == QueryType.GT:
-            return _num_with_op(lambda: sql_cast(json_access, Float) > cmp_float)
+            return _scalar_or_range(
+                _num_with_op(lambda: sql_cast(json_access, Float) > cmp_float),
+                _range_cmp(lambda lo, hi: lo > cmp_float),
+            )
         elif query_type == QueryType.GE:
-            return _num_with_op(lambda: sql_cast(json_access, Float) >= cmp_float)
+            return _scalar_or_range(
+                _num_with_op(lambda: sql_cast(json_access, Float) >= cmp_float),
+                _range_cmp(lambda lo, hi: lo >= cmp_float),
+            )
         elif query_type == QueryType.LT:
-            return _num_with_op(lambda: sql_cast(json_access, Float) < cmp_float)
+            return _scalar_or_range(
+                _num_with_op(lambda: sql_cast(json_access, Float) < cmp_float),
+                _range_cmp(lambda lo, hi: hi < cmp_float),
+            )
         elif query_type == QueryType.LE:
-            return _num_with_op(lambda: sql_cast(json_access, Float) <= cmp_float)
+            return _scalar_or_range(
+                _num_with_op(lambda: sql_cast(json_access, Float) <= cmp_float),
+                _range_cmp(lambda lo, hi: hi <= cmp_float),
+            )
+        # agt/age/alt/ale: any value satisfies it; on a scalar same as gt/ge/lt/le.
         elif query_type == QueryType.AGT:
-            if cmp_float is not None:
-                return sql_cast(json_max, Float) > cmp_float
+            return _scalar_or_range(
+                _num_with_op(lambda: sql_cast(json_access, Float) > cmp_float),
+                _range_cmp(lambda lo, hi: hi > cmp_float),
+            )
         elif query_type == QueryType.AGE:
-            if cmp_float is not None:
-                return sql_cast(json_max, Float) >= cmp_float
+            return _scalar_or_range(
+                _num_with_op(lambda: sql_cast(json_access, Float) >= cmp_float),
+                _range_cmp(lambda lo, hi: hi >= cmp_float),
+            )
         elif query_type == QueryType.ALT:
-            if cmp_float is not None:
-                return sql_cast(json_min, Float) < cmp_float
-        elif query_type == QueryType.ALE and cmp_float is not None:
-            return sql_cast(json_min, Float) <= cmp_float
+            return _scalar_or_range(
+                _num_with_op(lambda: sql_cast(json_access, Float) < cmp_float),
+                _range_cmp(lambda lo, hi: lo < cmp_float),
+            )
+        elif query_type == QueryType.ALE:
+            return _scalar_or_range(
+                _num_with_op(lambda: sql_cast(json_access, Float) <= cmp_float),
+                _range_cmp(lambda lo, hi: lo <= cmp_float),
+            )
 
         return None
 

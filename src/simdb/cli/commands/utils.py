@@ -1,5 +1,16 @@
 from collections import OrderedDict
-from typing import TYPE_CHECKING, Any, Dict, Iterable, List, Optional, Tuple, TypeVar
+from typing import (
+    TYPE_CHECKING,
+    Any,
+    Dict,
+    Iterable,
+    List,
+    Mapping,
+    Optional,
+    Set,
+    Tuple,
+    TypeVar,
+)
 
 import click
 import plotext
@@ -8,6 +19,7 @@ from rich.panel import Panel
 from rich.table import Table
 from rich.text import Text
 
+from simdb.query import QueryType, parse_query_arg
 from simdb.remote.models import QuantityData, SimulationTraceData
 
 if TYPE_CHECKING:
@@ -255,11 +267,117 @@ def _format_meta_value(meta_value: Any, max_len: int) -> str:
     return str(meta_value)
 
 
+_ORDERING = {
+    QueryType.GT,
+    QueryType.GE,
+    QueryType.LT,
+    QueryType.LE,
+    QueryType.AGT,
+    QueryType.AGE,
+    QueryType.ALT,
+    QueryType.ALE,
+}
+
+
+def _is_number(value: str) -> bool:
+    try:
+        float(value)
+    except ValueError:
+        return False
+    return True
+
+
+_NUMBER_TYPES = {"number", "int", "float", "range"}
+_TEXT_TYPES = {"string", "str"}
+
+
+def metadata_key_types(keys: Iterable[Mapping[str, str]]) -> Dict[str, Set[str]]:
+    """
+    Group the ``{"name", "type"}`` entries listed by the metadata keys endpoint
+    (or ``Database.list_metadata_keys``) into the set of types stored per key.
+    """
+    key_types: Dict[str, Set[str]] = {}
+    for key in keys:
+        key_types.setdefault(key["name"], set()).add(key["type"])
+    return key_types
+
+
+def _value_kinds(types: Iterable[str]) -> Set[str]:
+    """
+    Reduce stored type names to "number", "text" or "other".
+
+    PostgreSQL reports JSON types (``number``, ``string``, ``Range``, ...) and SQLite
+    reports Python type names (``int``, ``float``, ``String``, ...).
+    """
+    kinds = set()
+    for type_name in types:
+        type_name = type_name.lower()
+        if type_name in _NUMBER_TYPES:
+            kinds.add("number")
+        elif type_name in _TEXT_TYPES:
+            kinds.add("text")
+        else:
+            kinds.add("other")
+    return kinds
+
+
+def no_results_hints(
+    constraints: Iterable[str],
+    key_types: Optional[Mapping[str, Iterable[str]]] = None,
+) -> List[str]:
+    """
+    Explain query constraints that cannot match the metadata actually stored.
+
+    A hint is only given when ``key_types`` (see ``metadata_key_types``) shows that
+    the key does not exist, or that none of its stored values has a type the
+    constraint can compare with. Without ``key_types`` nothing can be checked, so
+    no hint is given: an empty result may simply be correct.
+    """
+    if key_types is None:
+        return []
+    hints = []
+    for constraint in constraints:
+        name, _, arg = constraint.partition("=")
+        if name in ("alias", "uuid", "creation_date"):
+            continue
+        try:
+            value, query_type = parse_query_arg(arg)
+        except ValueError:
+            continue
+        if name not in key_types:
+            hints.append(f"{name}: no simulation has this metadata key.")
+            continue
+        kinds = _value_kinds(key_types[name])
+        modifier = query_type.name.lower()
+        numeric = _is_number(value)
+        if query_type in (QueryType.IN, QueryType.NI) and numeric:
+            if "number" in kinds:
+                hints.append(
+                    f"{name}={modifier}:{value}: {name} holds numbers, but "
+                    f"'{modifier}' only searches text. Use eq:{value}, or "
+                    f"age:{value} ale:{value} for ranges that contain {value}."
+                )
+        elif query_type in _ORDERING and numeric:
+            if kinds == {"text"}:
+                hints.append(
+                    f"{name}={modifier}:{value}: {name} holds text, but a number "
+                    f"only compares numbers. Use a text value, compared "
+                    f"alphabetically, e.g. {modifier}:2026-01-01 for dates."
+                )
+        elif query_type in _ORDERING and "number" in kinds and "text" not in kinds:
+            hints.append(
+                f"{name}={modifier}:{value}: {name} holds numbers, but a text "
+                f"value only compares text. Use a number."
+            )
+    return hints
+
+
 def print_simulations(
     simulations: List["Simulation"],
     verbose: bool = False,
     metadata_names: Optional[List[str]] = None,
     show_uuid: bool = False,
+    hints: Optional[List[str]] = None,
 ) -> None:
     """
     Print a table of simulations to the console.
@@ -272,10 +390,13 @@ def print_simulations(
     :param verbose: Whether to print a more verbose table.
     :param metadata_names: Additional metadata fields to print as extra columns.
     :param show_uuid: Whether to include UUID column.
+    :param hints: Notes printed when no simulations are found.
     :return: None
     """
     if len(simulations) == 0:
         click.echo("No simulations found")
+        for hint in hints or []:
+            click.echo(f"Note: {hint}")
         return
 
     lines = []
