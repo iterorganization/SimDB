@@ -1,5 +1,4 @@
-"""Compare free-form date metadata as dates, in the CLI.
-"""
+"""Compare free-form date metadata as dates, in the CLI."""
 
 import operator
 import re
