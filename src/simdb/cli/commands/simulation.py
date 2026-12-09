@@ -12,6 +12,7 @@ import click
 from rich.prompt import Confirm
 
 from simdb.checksum import checksums_match
+from simdb.cli.date_filter import filter_by_dates, split_date_constraints
 from simdb.cli.manifest import Manifest
 from simdb.cli.remote_api import APIError, RemoteAPI, RemoteError
 from simdb.config.config import Config
@@ -543,22 +544,27 @@ def simulation_query(
 
     check_meta_args(meta)
 
-    parsed_constraints: List[Tuple[str, str, QueryType]] = []
     names = []
     for constraint in constraints:
         if "=" not in constraint:
             raise click.ClickException(f"Invalid constraint {constraint}.")
-        key, value = constraint.split("=")
-        names.append(key)
-        parsed_constraints.append((key, *parse_query_arg(value)))
+        names.append(constraint.split("=")[0])
     names += meta
+
+    # Date comparison
+    db_constraints, date_constraints = split_date_constraints(constraints)
+    parsed_constraints: List[Tuple[str, str, QueryType]] = []
+    for constraint in db_constraints:
+        key, value = constraint.split("=")
+        parsed_constraints.append((key, *parse_query_arg(value)))
 
     db = get_local_db(config)
     simulations = db.query_meta(parsed_constraints)
+    simulations, date_notes = filter_by_dates(simulations, date_constraints)
     hints: List[str] = []
     if not simulations:
         hints = no_results_hints(
-            constraints, metadata_key_types(db.list_metadata_keys())
+            db_constraints, metadata_key_types(db.list_metadata_keys())
         )
     print_simulations(
         simulations,
@@ -567,6 +573,8 @@ def simulation_query(
         show_uuid=show_uuid,
         hints=hints,
     )
+    for note in date_notes:
+        click.echo(f"Note: {note}")
 
 
 @simulation.command("data", cls=OptionalRemoteCommand)

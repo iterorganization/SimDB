@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, List, Optional, Tuple, Type, Union
 import click
 from semantic_version import Version
 
+from simdb.cli.date_filter import filter_by_dates, split_date_constraints
 from simdb.cli.remote_api import APIError, RemoteAPI
 from simdb.database.models.simulation import Simulation
 from simdb.database.models.watcher import Watcher
@@ -487,7 +488,17 @@ def remote_query(
         if "=" not in constraint:
             raise click.ClickException(f"Invalid constraint {constraint}.")
 
-    simulations = api.query_simulations(constraints, meta, limit)
+    # Date comparison
+    server_constraints, date_constraints = split_date_constraints(constraints)
+    if date_constraints:
+        simulations = api.query_simulations(server_constraints, meta, 0)
+        simulations, date_notes = filter_by_dates(simulations, date_constraints)
+        # Apply limit
+        if limit:
+            simulations = simulations[:limit]
+    else:
+        simulations = api.query_simulations(constraints, meta, limit)
+        date_notes = []
 
     names: List[str] = []
     for constraint in constraints:
@@ -502,7 +513,7 @@ def remote_query(
         except APIError:
             # Hints are best effort: without the key types, give none.
             key_types = None
-        hints = no_results_hints(constraints, key_types)
+        hints = no_results_hints(server_constraints, key_types)
 
     print_simulations(
         simulations,
@@ -511,6 +522,8 @@ def remote_query(
         show_uuid=show_uuid,
         hints=hints,
     )
+    for note in date_notes:
+        click.echo(f"Note: {note}")
 
 
 @remote.group(cls=RemoteSubGroup)
