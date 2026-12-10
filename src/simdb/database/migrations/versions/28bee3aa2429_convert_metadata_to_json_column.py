@@ -41,12 +41,12 @@ def _is_valid(value: Any) -> Any:
 
 
 def _valid_samples_range(value: np.ndarray) -> Any:
-    """Return the min/max of a numeric array's valid samples, as floats like ingest
-    stores them."""
+    """Return the min/max of a numeric array's valid samples, as Python ints or
+    floats like ingest stores them."""
     valid = value[_is_valid(value)]
     if valid.size == 0:
         return _NO_VALID_VALUE
-    return {"min": float(valid.min()), "max": float(valid.max())}
+    return {"min": valid.min().item(), "max": valid.max().item()}
 
 
 def _make_json_serializable(value: Any) -> Any:

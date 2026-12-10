@@ -57,3 +57,33 @@ def test_array_range_skips_invalid_samples():
     assert _array_to_range(np.array([np.nan, 1.0, 2.0, np.inf])) == RangeValue(
         min=1.0, max=2.0
     )
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        pytest.param(np.array([INT_MISSING_VALUE, 0, 1]), id="numpy"),
+        pytest.param([0, 1], id="list"),
+    ],
+)
+def test_integer_array_range_keeps_integer_bounds(value):
+    """IMAS INT_1D quantities, such as summary boundary.type, are integers."""
+    value_range = _array_to_range(value)
+
+    assert value_range == RangeValue(min=0, max=1)
+    assert isinstance(value_range.min, int)
+    assert isinstance(value_range.max, int)
+
+
+def test_mixed_int_and_float_array_range_has_float_bounds():
+    value_range = _array_to_range([0, 1.5])
+
+    assert value_range == RangeValue(min=0.0, max=1.5)
+    assert isinstance(value_range.min, float)
+
+
+def test_stored_integer_range_stays_integer():
+    value_range = RangeValue.model_validate({"min": 0, "max": 1})
+
+    assert isinstance(value_range.min, int)
+    assert isinstance(value_range.max, int)

@@ -133,8 +133,8 @@ def test_metadata_migration_ranges_ignore_nan_inf_and_imas_empty_samples(tmp_pat
     assert metadata["global_quantities.li_3.value"] == {"min": 0.8, "max": 1.2}
     assert metadata["global_quantities.ip.value"] == {"min": -2.0, "max": 3.0}
     boundary_type = metadata["time_slice.boundary.type"]
-    assert boundary_type == {"min": 1.0, "max": 4.0}
-    assert all(isinstance(bound, float) for bound in boundary_type.values())
+    assert boundary_type == {"min": 1, "max": 4}
+    assert all(isinstance(bound, int) for bound in boundary_type.values())
 
 
 def test_metadata_migration_drops_arrays_without_valid_samples(tmp_path):

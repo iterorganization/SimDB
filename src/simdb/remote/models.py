@@ -114,11 +114,19 @@ def _array_to_range(value: Any) -> Any:
         if len(value) == 0:
             return value
 
-        try:
-            float_values = [float(v) for v in value if not _is_empty_int(v)]
-        except (TypeError, ValueError):
-            return value
-        valid = [v for v in float_values if _is_valid_float(v)]
+        samples = [v for v in value if not _is_empty_int(v)]
+        if all(
+            isinstance(v, (int, np.integer)) and not isinstance(v, bool)
+            for v in samples
+        ):
+            # IMAS INT_1D quantities, such as summary boundary.type, stay integers
+            valid = [int(v) for v in samples]
+        else:
+            try:
+                valid = [float(v) for v in samples]
+            except (TypeError, ValueError):
+                return value
+            valid = [v for v in valid if _is_valid_float(v)]
         if not valid:
             return None
         return RangeValue(min=min(valid), max=max(valid))
@@ -131,8 +139,8 @@ class RangeValue(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    min: float
-    max: float
+    min: Union[int, float]
+    max: Union[int, float]
 
 
 class StatusPatchData(BaseModel):
