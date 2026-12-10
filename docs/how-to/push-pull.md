@@ -105,11 +105,11 @@ ITER network), sending large datasets over HTTP is slow and redundant. Use
 simdb simulation push_local SIM_ID
 ```
 
-`push_local` sends only the metadata and the storage paths. The server then
+`push_local` sends only the metadata and the storage paths, after checking the
+metadata against the server's schemas if it validates uploads. The server then
 
-1. validates the metadata against the active schemas,
-2. queues the file copy as a background [Celery task](operate-server/run-celery-workers.md), and
-3. completes the ingestion once the copy finishes.
+1. queues the file copy as a background [Celery task](operate-server/run-celery-workers.md), and
+2. completes the ingestion once the copy finishes.
 
 The command blocks and reports the ingestion state as it changes:
 
@@ -117,6 +117,10 @@ The command blocks and reports the ingestion state as it changes:
 Waiting for ingestion to complete... QUEUED -> COPYING -> COPIED -> COMPLETED
 Successfully pushed simulation UUID
 ```
+
+A server that [validates uploads](operate-server/configure-validation.md) then
+validates in the background; the command does not wait. Read the outcome with
+`simdb remote REMOTE info SIM_ID`.
 
 ### Configure partitions
 

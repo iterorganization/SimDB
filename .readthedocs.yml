@@ -14,7 +14,7 @@ python:
     - method: pip
       path: .
       extra_requirements:
-        # `all` (server, postgres, imas-validator) so autodoc can import every
+        # `all` (server, postgres) so autodoc can import every
         # module for the API reference; `build-docs` for Sphinx itself.
         - all
         - build-docs

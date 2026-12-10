@@ -54,6 +54,8 @@ dependencies = [
 [project.optional-dependencies]
 server = [
     "Flask>=3.0",
+    # The file validation the server and its workers run; clients never do.
+    "imas-validator>=1.1.0",
     "celery>=5.3.0",
     "flask-caching>=1.10",
     "flask-compress>=1.12",
@@ -76,9 +78,6 @@ auth-ldap = [
 auth = [
     "imas-simdb[auth-ad, auth-keycloak, auth-ldap]"
 ]
-imas-validator = [
-    "imas-validator>=1.0.0",
-]
 build-docs = [
     # sphinx-immaterial search breaks on Sphinx 9 (jbms/sphinx-immaterial#485).
     "sphinx>=4.5,<9",
@@ -91,7 +90,7 @@ postgres = [
     "psycopg2-binary>=2.8.0",
 ]
 all = [
-    "imas-simdb[server, imas-validator, postgres]",
+    "imas-simdb[server, postgres]",
 ]
 
 [project.scripts]
@@ -176,5 +175,5 @@ dev = [
     "pytest-cov>=5.0.0",
     "ruff~=0.15.0",
     "ty==0.0.34",
-    "imas-simdb[server, imas-validator, postgres, auth]"
+    "imas-simdb[server, postgres, auth]"
 ]

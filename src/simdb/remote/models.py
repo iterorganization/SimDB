@@ -407,6 +407,10 @@ class SimulationDataResponse(SimulationData):
     """Parent simulations."""
     children: List[SimulationReference]
     """Child simulations."""
+    validation: Optional[Dict[str, Any]] = None
+    """Report of the server's last validation of the simulation, or ``None`` if
+    it has not been validated. See the validation report reference for its
+    fields."""
 
 
 class SimulationPatchResponse(BaseModel):

@@ -1119,9 +1119,10 @@ class RemoteAPI:
     @try_request
     def get_simulation(self, sim_id: str) -> "Simulation":
         res = self.get("simulation/" + sim_id)
-        return Simulation.from_data_model(
-            SimulationDataResponse.model_validate_json(res.content)
-        )
+        data = SimulationDataResponse.model_validate_json(res.content)
+        simulation = Simulation.from_data_model(data)
+        simulation.validation_report = data.validation
+        return simulation
 
     @versioned_method("v1.2", "v1.3")
     @try_request
