@@ -58,33 +58,10 @@ and runs when the server is set to validate uploads automatically.
   push, so you can fix problems early.
 - **On the server**, when `auto_validate` is enabled, uploaded simulations are
   validated automatically (including any configured file validation). With
-  `error_on_fail` enabled, simulations uploaded through the v1.2 API that fail
-  are rejected. Uploads through the v1.3 API are validated by a background
-  worker after the ingestion has completed, and are kept whatever the outcome
-  of that validation. `simdb simulation push_local` still checks the metadata
-  on the client first, and does not push a simulation whose metadata fails
-  (see [Push and pull](../how-to/push-pull.md#push-on-a-shared-file-system)).
+  `error_on_fail` enabled, failing v1.2 uploads are rejected. v1.3 uploads are
+  validated in the background after ingestion and are always kept (see
+  [Configure validation](../how-to/operate-server/configure-validation.md)).
 
-The outcome is reflected in the simulation's
-[status](concepts.md#status-and-lifecycle), and the result of every check is
-stored in its validation report so it can be read back later.
-
-### The validation report
-
-The report is kept with the simulation but apart from its metadata, so only
-the server can write it: a client cannot upload one, and the metadata schemas
-never see it. Re-validating a simulation checks its metadata and replaces the
-last report.
-
-The report is a structured value, so a client can show how many tests
-passed or which rule failed without parsing text. Every level, from the whole
-simulation down to a single rule on one IDS, says whether it passed and how
-many tests it ran. See [the validation report reference](../reference/validation-report.md)
-for its fields.
-
-When the validation cannot run at all, for example because the file validator
-is misconfigured, the background validation of a v1.3 upload marks the
-simulation failed and sets the report's `error`. Its watchers are not emailed,
-because this is a problem for the operator rather than for them. A v1.2 upload
-or a call to the `validate` endpoint is validated inside the request instead,
-so the client gets a server error and nothing is stored.
+The outcome sets the simulation's [status](concepts.md#status-and-lifecycle).
+The full result is stored as a [validation report](../reference/validation-report.md),
+kept apart from the metadata so only the server can write it.

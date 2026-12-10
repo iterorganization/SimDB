@@ -18,27 +18,21 @@ error_on_fail = True
   upload.
 - `error_on_fail` rejects simulations that fail. It requires `auto_validate`.
 
-How the upload is validated depends on the command used to push it:
+Validation depends on the push command:
 
-- `simdb simulation push` (v1.2 API) is validated inside the request.
-  `error_on_fail` rejects a simulation that fails. If the file validator cannot
-  run, for example because it is misconfigured, the request fails with a server
+- `simdb simulation push` (v1.2) validates inside the request. `error_on_fail`
+  rejects a failing simulation, and a validator that cannot run gives a server
   error.
-- `simdb simulation push_local` (v1.3 API) is validated by a
-  [background worker](run-celery-workers.md) after the ingestion has completed.
-  `error_on_fail` does not apply, so the server keeps the simulation whatever the
-  outcome. The client still checks the metadata against the server's schemas
-  before it pushes, and stops if the metadata fails.
+- `simdb simulation push_local` (v1.3) validates in a
+  [background worker](run-celery-workers.md) after ingestion. `error_on_fail`
+  does not apply: the simulation is kept, and its watchers are emailed if it
+  fails. The client checks the metadata before pushing. Give the worker the
+  same `[validation]` and `[file_validation]` configuration as the server.
 
-For `push_local`, give the worker the same `[validation]` and
-`[file_validation]` configuration as the server.
-
-To read the outcome, run `simdb remote REMOTE info SIM_ID`. To find simulations
-that failed, run `simdb remote REMOTE query status=failed`. The
-[validation report reference](../../reference/validation-report.md) lists what
-the stored report contains. If the server has a shared response
-[cache](../../reference/server-configuration.md#cache), a result recorded by the
-worker shows only once the cached response for the simulation expires.
+Read the outcome with `simdb remote REMOTE info SIM_ID`, or find failures with
+`simdb remote REMOTE query status=failed`. With a shared response
+[cache](../../reference/server-configuration.md#cache), a worker's result shows
+once the cached response expires.
 
 ## Require metadata
 
@@ -70,19 +64,12 @@ apply_generic = True
 rule_filter_ids = core_profiles
 ```
 
-The rule filters select the rules to run. `rule_filter_ids` keeps only the
-rules written for the given IDS, and a rule must match every listed value, so
-`rule_filter_ids = core_profiles,equilibrium` runs only rules that cover both
-IDSs. Generic rules that apply to every IDS are not selected by an IDS filter.
-A filter that matches no rule makes the validation pass with zero tests: the
-stored report has `"tests": {"total": 0, ...}`.
+A rule must match every value of a filter, and generic rules are not selected
+by `rule_filter_ids`. A filter that matches no rule passes with zero tests.
 
-Validating a large dataset takes minutes, because the validator loads every
-IDS and evaluates the rules on each time slice. A worker validates each output
-file in turn and cannot stop part-way through one. Set the worker's
+Validating a large dataset takes minutes, so set the worker's
 [`task_soft_time_limit`](../../reference/server-configuration.md#celery) well
-above the time needed to validate all the outputs of a simulation. Files that
-have not been started a minute before the limit are recorded as not validated.
+above the time needed for all outputs of a simulation.
 
 See the
 [file validation options](../../reference/server-configuration.md#file_validation)

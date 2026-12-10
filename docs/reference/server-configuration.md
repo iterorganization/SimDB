@@ -168,7 +168,7 @@ Used by the optional
 | --- | --- | --- |
 | `broker_url` | For workers | Message broker URL, for example `redis://redis:6379/0`. |
 | `result_backend` | For workers | Result backend URL, for example `redis://redis:6379/0`. |
-| `task_soft_time_limit` | No | Seconds before a running task is asked to stop. Ingestion tasks turn this into a `COPY_FAILED` status. The validation task does not start a new output file within a minute of this limit, and records the files it did not start as not validated. A file that is already being validated cannot be stopped, so if it is still running at the hard limit the task is killed and no report is recorded. Validating a large dataset takes minutes, so keep the limit well above the time needed for all the outputs of a simulation. Defaults to `3600`. |
+| `task_soft_time_limit` | No | Seconds before a running task is asked to stop. Ingestion tasks turn this into a `COPY_FAILED` status. Validation starts no new file in the last minute and records unstarted files as not validated; a file still running at the hard limit is killed with no report. Defaults to `3600`. |
 | `task_time_limit` | No | Hard limit in seconds, after which the task is killed. Defaults to `3660`. |
 | `stale_sweep_interval` | No | How often, in seconds, beat runs the stale-ingestion sweep. Defaults to `300`. |
 | `stale_ingestion_timeout` | No | How long, in seconds, a simulation may sit in a non-terminal ingestion state before the sweep fails it. Should be larger than `task_time_limit`. Defaults to `7200`. |

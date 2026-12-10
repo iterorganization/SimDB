@@ -105,9 +105,8 @@ ITER network), sending large datasets over HTTP is slow and redundant. Use
 simdb simulation push_local SIM_ID
 ```
 
-`push_local` sends only the metadata and the storage paths. If the server
-validates uploads, the command first checks the metadata against the server's
-schemas, and stops without pushing if the metadata fails. The server then
+`push_local` sends only the metadata and the storage paths, after checking the
+metadata against the server's schemas if it validates uploads. The server then
 
 1. queues the file copy as a background [Celery task](operate-server/run-celery-workers.md), and
 2. completes the ingestion once the copy finishes.
@@ -119,14 +118,9 @@ Waiting for ingestion to complete... QUEUED -> COPYING -> COPIED -> COMPLETED
 Successfully pushed simulation UUID
 ```
 
-If the server is [configured to validate uploads](operate-server/configure-validation.md),
-it then validates the simulation in the background, so the command does not
-wait for it. The server keeps the simulation whatever the outcome, and emails
-its watchers if validation fails. Read the outcome with
-`simdb remote REMOTE info SIM_ID`. The stored
-[validation report](../reference/validation-report.md) lists every check
-with its result. If the server caches responses, the outcome shows only once the
-cached response expires.
+A server that [validates uploads](operate-server/configure-validation.md) then
+validates in the background; the command does not wait. Read the outcome with
+`simdb remote REMOTE info SIM_ID`.
 
 ### Configure partitions
 

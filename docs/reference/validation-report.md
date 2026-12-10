@@ -49,15 +49,15 @@ Every level carries `passed` and `tests`. `tests` has `total`, `passed` and
 | Field | Description |
 | --- | --- |
 | `passed` | Whether the metadata and every file passed. |
-| `error` | Set, with nothing else filled in, when the validation could not run at all. For example, the file validator is not installed on the worker, or the configuration names an unknown validator. It names the type of error only, because every user can read the report. The details are in the worker log. |
+| `error` | Set when the validation could not run at all, such as an unknown validator. Names only the error type; details are in the worker log. Watchers are not emailed. |
 | `tests` | The test counts over every file. |
 | `metadata.passed` | Whether the metadata satisfied the schemas. |
 | `metadata.error` | The schema violations, when the metadata check failed. |
 | `files[].uri` | The output file that was validated. |
-| `files[].error` | Why the file could not be validated. A file the validator could not open has `error` set and no `ids`. A file that was not started because the validation time limit was reached has the error `Not validated: the validation time limit was reached`. |
+| `files[].error` | Why the file could not be validated, such as it could not be opened or the time limit was reached. Such a file has no `ids`. |
 | `files[].ids[]` | One entry per IDS occurrence, with its `name` and `occurrence`. |
 | `files[].ids[].rules[].name` | The validation rule. |
-| `files[].ids[].rules[].passed` | Whether every evaluation of the rule passed. A rule is evaluated once per node or time slice it covers, so it has test counts of its own. |
+| `files[].ids[].rules[].passed` | Whether every evaluation of the rule passed. A rule runs once per node or time slice, so it has its own test counts. |
 | `files[].ids[].rules[].message` | The reason of the first failure. |
 | `files[].ids[].rules[].failed_nodes` | How many nodes the failures affect. |
 | `files[].ids[].rules[].sample_nodes` | A few of the affected nodes. |
@@ -66,12 +66,10 @@ Rules that a rule filter excluded did not run, so they are not listed.
 
 ## Reading the report
 
-The API returns the report in the `validation` field of a single simulation
-(`GET /simulation/SIM_ID`), which is empty if the simulation has not been
-validated. `simdb remote REMOTE info SIM_ID` prints a one-line summary of it,
-and a simulation fetched with `simdb simulation pull` keeps the report in the
-local database. When a background validation fails, the email sent to watchers
-contains the report as text.
+`GET /simulation/SIM_ID` returns the report in its `validation` field (empty if
+never validated). `simdb remote REMOTE info SIM_ID` prints a summary, and
+`simdb simulation pull` keeps the report locally. Failure emails include it as
+text.
 
-The report is not metadata, so it cannot be queried. To find simulations by
-outcome, query their `status`, for example `simdb remote query status=failed`.
+The report cannot be queried; query `status` instead, for example
+`simdb remote query status=failed`.
