@@ -1247,7 +1247,7 @@ requires-dist = [
     { name = "imas-python", specifier = ">=2.0.1" },
     { name = "imas-simdb", extras = ["auth-ad", "auth-keycloak", "auth-ldap"], marker = "extra == 'auth'" },
     { name = "imas-simdb", extras = ["postgres", "server"], marker = "extra == 'all'" },
-    { name = "imas-validator", git = "https://github.com/iterorganization/imas-validator.git?rev=0b8a55d563962555b645ea026d1f1bf28c8f89eb" },
+    { name = "imas-validator", specifier = ">=1.1.0" },
     { name = "myst-parser", marker = "extra == 'build-docs'", specifier = ">=0.18.0" },
     { name = "netcdf4", specifier = ">=1.7.2" },
     { name = "numpy", specifier = ">=1.14" },
@@ -1283,8 +1283,8 @@ dev = [
 
 [[package]]
 name = "imas-validator"
-version = "1.0.1.dev94"
-source = { git = "https://github.com/iterorganization/imas-validator.git?rev=0b8a55d563962555b645ea026d1f1bf28c8f89eb#0b8a55d563962555b645ea026d1f1bf28c8f89eb" }
+version = "1.1.0"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "h5py" },
     { name = "imas-python" },
@@ -1295,6 +1295,10 @@ dependencies = [
     { name = "numpy", version = "2.5.1", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.12'" },
     { name = "packaging" },
     { name = "rich" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/65/05/aed610b452a33ffec46c2090291777ef2f68d3b5ee6d708707fb2a680c44/imas_validator-1.1.0.tar.gz", hash = "sha256:cf9afdeb7bc01b7c555f76e51447ae22f981b775c0a0b5802c8c9a0f58bed1e8", size = 130751, upload-time = "2026-12-09T16:45:08.38Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/1d/33/49a962b66070d938210ccf904838b1a5f50de9a816890d129d1f7fae2f0b/imas_validator-1.1.0-py3-none-any.whl", hash = "sha256:21100dabeb3f6166fd54b891fefcd9920dfc9a1d0d6c0c55d529d34d62e1a6ee", size = 85028, upload-time = "2026-12-09T16:45:07.164Z" },
 ]
 
 [[package]]
