@@ -4,6 +4,7 @@ The remote handshake is stubbed by the ``remote_handshake`` fixture; each test
 stubs only the one API call its command makes.
 """
 
+import importlib.util
 import uuid
 from unittest import mock
 
@@ -12,10 +13,13 @@ from cli_helpers import make_simulation
 
 from simdb.cli.remote_api import RemoteAPI
 from simdb.database.models.simulation import Simulation
+from simdb.export.scicat import ExportReport, RemoteSource
 from simdb.notifications import Notification
 from simdb.remote.models import SimulationTraceData, WatcherData
 
 pytestmark = pytest.mark.usefixtures("remote_handshake")
+
+has_scitacean = importlib.util.find_spec("scitacean") is not None
 
 
 @pytest.fixture
@@ -585,3 +589,51 @@ def test_help_in_the_middle_of_the_command_line(invoke, args, command):
 
     assert result.exit_code == 0, result.output
     assert result.output.startswith(f"Usage: simdb remote [NAME] {command} [OPTIONS]")
+
+
+SCICAT_ARGS = [
+    "remote",
+    "scicat-export",
+    "--scicat-url=https://scicat.test/api/v3",
+    "--owner-group=imas",
+    "--contact-email=imas-support@iter.org",
+]
+
+
+@pytest.mark.skipif(not has_scitacean, reason="requires scitacean library")
+def test_scicat_export_hands_the_options_to_the_exporter(invoke):
+    report = ExportReport(
+        exported=["a"], skipped=["b"], failed={"c": "no storage path"}
+    )
+    with mock.patch("scitacean.Client.from_token") as from_token, mock.patch(
+        "simdb.export.scicat.export_simulations", return_value=report
+    ) as export_simulations:
+        result = invoke(
+            *SCICAT_ARGS,
+            "--access-group=ukaea",
+            "--dry-run",
+            env={"SCICAT_TOKEN": "secret"},
+        )
+
+    assert result.exit_code == 1, result.output
+    from_token.assert_called_once_with(
+        url="https://scicat.test/api/v3", token="secret", allow_http=False
+    )
+    (source, client, options), kwargs = export_simulations.call_args
+    assert isinstance(source, RemoteSource)
+    assert client is from_token.return_value
+    assert options.owner_group == "imas"
+    assert options.contact_email == "imas-support@iter.org"
+    assert list(options.access_groups) == ["ukaea"]
+    assert kwargs == {"dry_run": True}
+    assert "Would export 1" in result.output
+    assert "skipped 1" in result.output
+    assert "c: no storage path" in result.output
+
+
+def test_scicat_export_without_scitacean_prints_the_install_hint(invoke):
+    with mock.patch("simdb.export.scicat.scitacean_available", False):
+        result = invoke(*SCICAT_ARGS, env={"SCICAT_TOKEN": "secret"})
+
+    assert result.exit_code == 1
+    assert "pip install 'imas-simdb[scicat]'" in result.output

@@ -815,6 +815,11 @@ class RemoteAPI:
             self._request_version = previous
 
     @property
+    def url(self) -> str:
+        """Base URL of the remote, as configured."""
+        return self._url
+
+    @property
     def remote(self) -> str:
         """
         Return the name of the remote.
@@ -1118,10 +1123,17 @@ class RemoteAPI:
     @versioned_method("v1.2", "v1.3")
     @try_request
     def get_simulation(self, sim_id: str) -> "Simulation":
+        return Simulation.from_data_model(self._get_simulation_response(sim_id))
+
+    @versioned_method("v1.2", "v1.3")
+    @try_request
+    def get_simulation_with_refs(self, sim_id: str) -> SimulationDataResponse:
+        """Like get_simulation, but keeps the parent and child references."""
+        return self._get_simulation_response(sim_id)
+
+    def _get_simulation_response(self, sim_id: str) -> SimulationDataResponse:
         res = self.get("simulation/" + sim_id)
-        return Simulation.from_data_model(
-            SimulationDataResponse.model_validate_json(res.content)
-        )
+        return SimulationDataResponse.model_validate_json(res.content)
 
     @versioned_method("v1.2", "v1.3")
     @try_request
