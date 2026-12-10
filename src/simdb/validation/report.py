@@ -1,6 +1,6 @@
 """The outcome of validating a simulation.
 
-The report is stored with the simulation as structured metadata (see
+The report is stored with the simulation, apart from its metadata (see
 :func:`ValidationReport.to_dict`), so a client can show how many tests passed
 or which rule failed without parsing text, and rendered as text for the CLI
 and for emails (see :attr:`ValidationReport.text`).
@@ -8,14 +8,6 @@ and for emails (see :attr:`ValidationReport.text`).
 
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
-
-VALIDATION_REPORT_KEY = "validation_report"
-"""Metadata key under which the report of the last validation is stored.
-
-The value is the dictionary form of a :class:`ValidationReport`. Only the
-server writes it: an uploaded value is discarded, and the metadata schemas do
-not see it.
-"""
 
 NODES_SHOWN = 5
 """How many affected nodes a failed rule keeps as examples."""
@@ -199,7 +191,7 @@ class ValidationReport:
         return sum((file.tests for file in self.files), ValidationCounts())
 
     def to_dict(self) -> Dict[str, Any]:
-        """The report as stored in the simulation metadata.
+        """The report as stored with the simulation.
 
         Every level carries ``passed`` and ``tests`` so a client can show the
         outcome at the depth it needs without walking the whole tree.

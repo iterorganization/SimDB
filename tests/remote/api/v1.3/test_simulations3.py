@@ -7,7 +7,6 @@ import pytest
 import yaml
 from conftest import (
     HEADERS,
-    forged_validation_report,
     generate_simulation_data,
 )
 
@@ -250,7 +249,7 @@ def test_post_simulations_v13_validates_after_completing(
     client_with_task_mock, auto_validate, tmp_path, passed
 ):
     """With auto_validate the worker validates once the ingestion is complete
-    and stores the outcome with the simulation, readable through its metadata.
+    and stores the outcome with the simulation, readable through the API.
     A failed validation does not fail the ingestion."""
     client = client_with_task_mock
     auto_validate({"machine": {"type": "string", "required": not passed}})
@@ -271,7 +270,7 @@ def test_post_simulations_v13_validates_after_completing(
     rv = client.get(f"/v1.3/simulation/{simulation.uuid.hex}", headers=HEADERS)
     metadata = {item["element"]: item["value"] for item in rv.json["metadata"]}
     assert metadata["status"] == ("passed" if passed else "failed")
-    report = metadata["validation_report"]
+    report = rv.json["validation"]
     assert report["passed"] is passed
     assert ("machine" in (report["metadata"]["error"] or "")) is not passed
 
@@ -300,7 +299,7 @@ def test_post_simulations_v13_runs_the_file_validator(
 
     validator.validate_uri.assert_called_once_with(simulation.outputs[0].uri, "options")
     assert simulation.status == Simulation.Status.PASSED
-    report = simulation.meta_dict()["validation_report"]
+    report = simulation.validation_report
     assert report["tests"] == {"total": 1, "passed": 1, "failed": 0}
     assert report["files"][0]["uri"] == str(simulation.outputs[0].uri)
 
@@ -320,22 +319,3 @@ def test_validate_endpoint_reports_a_misconfigured_file_validator(
 
     assert rv.status_code == 500
     assert "nope" in rv.json["error"]
-
-
-@forged_validation_report
-def test_post_simulations_v13_discards_an_uploaded_validation_report(
-    client_with_task_mock, tmp_path, metadata
-):
-    """A client cannot supply the validation outcome: a report in the uploaded
-    metadata is dropped, whether sent as one value or as flattened keys."""
-    client = client_with_task_mock
-    simulation_data = generate_simulation_data(
-        alias="test-forged-report-v13",
-        inputs=[generate_simulation_file(tmp_path)],
-        metadata=metadata,
-    )
-
-    simulation = _ingested(client, post_simulation_v13(client, simulation_data))
-
-    metadata = simulation.meta_dict()
-    assert not any(key.split(".")[0] == "validation_report" for key in metadata)

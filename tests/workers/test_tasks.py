@@ -277,9 +277,7 @@ def test_validate_simulation_task_records_a_failed_validation(task_environment):
 
     assert env["simulation"].status == Simulation.Status.FAILED
     assert env["simulation"].ingestion_status == IngestionStatus.COMPLETED
-    env["simulation"].set_meta.assert_called_once_with(
-        "validation_report", report.to_dict()
-    )
+    assert env["simulation"].validation_report == report.to_dict()
     subject, body, to_addresses = delay.call_args.args
     assert "failed validation" in subject
     assert "rule X failed" in body
@@ -304,7 +302,7 @@ def test_validate_simulation_task_records_a_validation_that_could_not_run(
         validate_simulation_task(env["simulation_uuid"])
 
     assert env["simulation"].status == Simulation.Status.FAILED
-    report = env["simulation"].set_meta.call_args.args[1]
+    report = env["simulation"].validation_report
     assert report["error"].startswith("PermissionError")
     assert "/srv/simdb" not in report["error"]
     delay.assert_not_called()

@@ -96,6 +96,17 @@ class MetaDataWrapper:
         return MetadataData(element=self.element, value=self.value)
 
 
+def _validation_summary(report: Dict[str, Any]) -> str:
+    """One line on the outcome of a stored validation report."""
+    if report.get("error"):
+        return f"could not be carried out: {report['error']}"
+    outcome = "passed" if report.get("passed") else "failed"
+    tests = report.get("tests") or {}
+    if not tests.get("total"):
+        return outcome
+    return f"{outcome}, {tests['passed']} of {tests['total']} file tests passed"
+
+
 @inherit_docstrings
 class Simulation(Base):
     """
@@ -150,6 +161,13 @@ class Simulation(Base):
         server_default=text("CURRENT_TIMESTAMP"),
     )
     ingestion_version = Column(sql_types.Integer, nullable=False, default=0)
+    # The report of the last validation (see simdb.validation.ValidationReport),
+    # or None if the simulation has not been validated. Kept out of the metadata
+    # so that only the server can write it.
+    validation_report = Column(
+        postgresql.JSONB(astext_type=sql_types.Text()).with_variant(JSON(), "sqlite"),
+        nullable=True,
+    )
 
     @property
     def meta(self) -> List[MetaDataWrapper]:
@@ -300,6 +318,8 @@ class Simulation(Base):
                 )
             else:
                 result += f"  {element}: {value}\n"
+        if self.validation_report is not None:
+            result += f"validation: {_validation_summary(self.validation_report)}\n"
         result += "inputs:\n"
         for file in self.inputs:
             result += f"{file}\n"
@@ -468,6 +488,7 @@ class Simulation(Base):
             metadata=metadata,
             parents=[],
             children=[],
+            validation=self.validation_report,
         )
 
     def to_model_trace(

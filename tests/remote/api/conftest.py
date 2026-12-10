@@ -31,22 +31,6 @@ for _ in range(100):
     SIMULATIONS.append(Simulation(Manifest()))
 
 
-# A validation report sent with the uploaded metadata, as one nested value or
-# as flattened keys. Only the server may record a validation outcome, so every
-# API version must drop both forms.
-forged_validation_report = pytest.mark.parametrize(
-    "metadata",
-    [
-        [{"element": "validation_report", "value": {"passed": True}}],
-        [
-            {"element": "validation_report.passed", "value": True},
-            {"element": "validation_report.written_by_client", "value": True},
-        ],
-    ],
-    ids=["nested", "flattened"],
-)
-
-
 @pytest.fixture(scope="function")
 def client():
     if not has_flask:

@@ -10,14 +10,8 @@ from typing import List, Optional
 
 from simdb.config import Config, ConfigError
 from simdb.database.models.simulation import Simulation
-from simdb.database.models.utils import FLATTEN_DICT_DELIM
 from simdb.validation.file import find_file_validator
-from simdb.validation.report import (
-    VALIDATION_REPORT_KEY,
-    FileReport,
-    MetadataReport,
-    ValidationReport,
-)
+from simdb.validation.report import FileReport, MetadataReport, ValidationReport
 from simdb.validation.validator import ValidationError, Validator
 
 
@@ -97,29 +91,14 @@ def validate_simulation(
     return ValidationReport(metadata=metadata, files=files)
 
 
-def discard_validation_report(simulation: Simulation) -> None:
-    """Remove any validation report from the metadata of SIMULATION.
-
-    Only this server's own validation may report an outcome, so a report that
-    came with uploaded metadata (forged, or carried over from another server)
-    is dropped, whether it was sent as one value or as flattened keys such as
-    ``validation_report.passed``.
-    """
-    prefix = VALIDATION_REPORT_KEY + FLATTEN_DICT_DELIM
-    for meta in simulation.meta:
-        if meta.element == VALIDATION_REPORT_KEY or meta.element.startswith(prefix):
-            simulation.remove_meta(meta.element)
-
-
 def record_validation(simulation: Simulation, report: ValidationReport) -> None:
     """Store the outcome of a validation on SIMULATION.
 
-    Sets the simulation status to passed or failed and keeps the report as
-    structured metadata, so the result can be read back whether or not it
-    passed.
+    Sets the simulation status to passed or failed and keeps the report in the
+    simulation's validation report, so the result can be read back whether or
+    not it passed.
     """
     simulation.status = (
         Simulation.Status.PASSED if report.passed else Simulation.Status.FAILED
     )
-    discard_validation_report(simulation)
-    simulation.set_meta(VALIDATION_REPORT_KEY, report.to_dict())
+    simulation.validation_report = report.to_dict()

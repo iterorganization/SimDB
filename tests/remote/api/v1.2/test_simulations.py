@@ -3,7 +3,6 @@ import uuid
 import pytest
 from conftest import (
     HEADERS,
-    forged_validation_report,
     generate_simulation_data,
     generate_simulation_file,
     post_simulation,
@@ -251,22 +250,6 @@ def test_post_simulations_uploaded_by(client):
     assert rv_get.status_code == 200
     result = SimulationDataResponse.model_validate(rv_get.json)
     assert result.metadata.as_dict()["uploaded_by"] == "test-user"
-
-
-@forged_validation_report
-def test_post_simulations_discards_an_uploaded_validation_report(client, metadata):
-    """A client cannot supply the validation outcome: a report in the uploaded
-    metadata is dropped, whether sent as one value or as flattened keys."""
-    simulation_data = generate_simulation_data(metadata=metadata)
-
-    rv = post_simulation(client, simulation_data)
-    assert rv.status_code == 200
-
-    rv_get = client.get(
-        f"/v1.2/simulation/{simulation_data.simulation.uuid.hex}", headers=HEADERS
-    )
-    metadata = SimulationDataResponse.model_validate(rv_get.json).metadata.as_dict()
-    assert not any(key.split(".")[0] == "validation_report" for key in metadata)
 
 
 def test_get_simulations_basic(client):

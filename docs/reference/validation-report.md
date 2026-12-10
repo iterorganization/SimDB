@@ -1,7 +1,7 @@
 # Validation report
 
-When a server validates a simulation it stores the result in the simulation's
-`validation_report` metadata. This page describes the fields of that value. For
+When a server validates a simulation it stores the result with the simulation,
+apart from its metadata. This page describes the fields of that report. For
 when and why validation runs, see [Validation](../explanation/validation.md).
 
 ## Example
@@ -66,11 +66,12 @@ Rules that a rule filter excluded did not run, so they are not listed.
 
 ## Reading the report
 
-The API returns the report with the rest of the simulation's metadata.
-`simdb remote REMOTE info SIM_ID` prints it as a single value. When a background
-validation fails, the email sent to watchers contains the report as text.
+The API returns the report in the `validation` field of a single simulation
+(`GET /simulation/SIM_ID`), which is empty if the simulation has not been
+validated. `simdb remote REMOTE info SIM_ID` prints a one-line summary of it,
+and a simulation fetched with `simdb simulation pull` keeps the report in the
+local database. When a background validation fails, the email sent to watchers
+contains the report as text.
 
-To find simulations by outcome, query their `status`, for example
-`simdb remote query status=failed`. Queries match top-level metadata keys only,
-so fields inside the report, such as `validation_report.passed`, cannot be
-queried.
+The report is not metadata, so it cannot be queried. To find simulations by
+outcome, query their `status`, for example `simdb remote query status=failed`.

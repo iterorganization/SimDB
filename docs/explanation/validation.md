@@ -67,15 +67,16 @@ and runs when the server is set to validate uploads automatically.
 
 The outcome is reflected in the simulation's
 [status](concepts.md#status-and-lifecycle), and the result of every check is
-stored in its `validation_report` metadata so it can be read back later.
+stored in its validation report so it can be read back later.
 
 ### The validation report
 
-Only the server writes `validation_report`. A value uploaded with the
-metadata is discarded, and the metadata schemas never see the stored report,
-so re-validating a simulation checks its metadata and not its last result.
+The report is kept with the simulation but apart from its metadata, so only
+the server can write it: a client cannot upload one, and the metadata schemas
+never see it. Re-validating a simulation checks its metadata and replaces the
+last report.
 
-`validation_report` is a structured value, so a client can show how many tests
+The report is a structured value, so a client can show how many tests
 passed or which rule failed without parsing text. Every level, from the whole
 simulation down to a single rule on one IDS, says whether it passed and how
 many tests it ran. See [the validation report reference](../reference/validation-report.md)
