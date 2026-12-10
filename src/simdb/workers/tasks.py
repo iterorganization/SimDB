@@ -268,7 +268,7 @@ def validate_simulation_task(simulation_uuid: UUID):
     the metadata schemas and, when ``file_validation.type`` is configured, the
     file validator (the IMAS-Validator for ``ids_validator``). The outcome is
     recorded as for v1.2: the simulation status becomes passed or failed and
-    the report of every check is stored in the simulation metadata. Watchers
+    the report of every check is stored in its validation report. Watchers
     are told about a failure.
 
     Validation is decoupled from the ingestion: it runs after the simulation
