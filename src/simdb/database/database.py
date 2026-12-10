@@ -122,12 +122,12 @@ def check_migrations(engine) -> str:
     return current_revision
 
 
-def run_migrations(engine) -> None:
-    """Run the database migrations."""
+def run_migrations(engine, target: str = "head") -> None:
+    """Run the database migrations up to the ``target`` revision."""
     script = ScriptDirectory.from_config(_alembic_config())
 
     def upgrade(rev, context):
-        return script._upgrade_revs("head", rev)
+        return script._upgrade_revs(target, rev)
 
     with engine.connect() as conn:
         context = MigrationContext.configure(

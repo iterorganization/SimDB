@@ -22,28 +22,60 @@ branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
 
+# IMAS "empty" sentinels, copied here so this migration keeps its behaviour even if
+# the application constants move.
+_FLOAT_MISSING_VALUE = -9.0e40
+_INT_MISSING_VALUE = -999999999
+
+_NO_VALID_VALUE = object()
+"""Marks a value ingest would not record: a NaN, +/-inf or IMAS empty number, or a
+container holding only such values."""
+
+
+def _is_valid(value: Any) -> Any:
+    """Return whether a number, or each sample of a numeric array, is neither NaN,
+    +/-inf nor IMAS empty."""
+    if isinstance(value, int) or np.issubdtype(np.asarray(value).dtype, np.integer):
+        return value != _INT_MISSING_VALUE
+    return np.isfinite(value) & (value != _FLOAT_MISSING_VALUE)
+
+
+def _valid_samples_range(value: np.ndarray) -> Any:
+    """Return the min/max of a numeric array's valid samples, as Python ints or
+    floats like ingest stores them."""
+    valid = value[_is_valid(value)]
+    if valid.size == 0:
+        return _NO_VALID_VALUE
+    return {"min": valid.min().item(), "max": valid.max().item()}
+
+
 def _make_json_serializable(value: Any) -> Any:
     """Recursively convert a value to something JSON-serializable.
 
-    Numpy arrays are converted to Range dicts using their min and max values.
+    Numeric numpy arrays are converted to Range dicts using the min and max of their
+    valid samples. Other arrays, such as the list of IDS names, stay lists, as ingest
+    keeps them. Values without a valid value become _NO_VALID_VALUE: they are left out
+    of the dicts and lists that hold them, and a dict or list left empty by that
+    becomes _NO_VALID_VALUE too.
     """
+    if isinstance(value, np.generic):
+        value = value.item()
     if value is None or isinstance(value, (str, bool)):
         return value
-    if isinstance(value, (int, float)) and np.isfinite(value):
-        return value
+    if isinstance(value, (int, float)):
+        return value if _is_valid(value) else _NO_VALID_VALUE
     if isinstance(value, (list, tuple)):
         return _make_json_serializable(np.array(value))
     if isinstance(value, dict):
-        return {str(k): _make_json_serializable(v) for k, v in value.items()}
-    # Convert numpy arrays to Range format
-    try:
-        if isinstance(value, np.ndarray) and value.size > 0:
-            return {
-                "min": _make_json_serializable(value.min()),
-                "max": _make_json_serializable(value.max()),
-            }
-    except ImportError:
-        pass
+        items = ((str(k), _make_json_serializable(v)) for k, v in value.items())
+        kept = {k: v for k, v in items if v is not _NO_VALID_VALUE}
+        return kept if kept or not value else _NO_VALID_VALUE
+    if isinstance(value, np.ndarray) and value.size > 0:
+        if value.dtype.kind in "iuf":
+            return _valid_samples_range(value)
+        items = (_make_json_serializable(v) for v in value.tolist())
+        kept = [v for v in items if v is not _NO_VALID_VALUE]
+        return kept or _NO_VALID_VALUE
     return str(value)
 
 
@@ -89,7 +121,11 @@ def upgrade() -> None:
                         )
                     except Exception:
                         unpickled = repr(value)
-                    meta_dict[element] = _make_json_serializable(unpickled)
+                    serialized = _make_json_serializable(unpickled)
+                    if serialized is _NO_VALID_VALUE:
+                        # Ingest does not record empty values
+                        continue
+                    meta_dict[element] = serialized
                 else:
                     meta_dict[element] = None
 
