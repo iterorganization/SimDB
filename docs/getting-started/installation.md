@@ -26,7 +26,7 @@ extras:
 
 | Extra | Installs support for |
 | --- | --- |
-| `server` | Running a SimDB remote server. |
+| `server` | Running a SimDB remote server and its workers, including IDS file validation. |
 | `postgres` | PostgreSQL as the server database. |
 | `auth-ldap` | LDAP authentication (server). |
 | `auth-keycloak` | Keycloak authentication (server). |

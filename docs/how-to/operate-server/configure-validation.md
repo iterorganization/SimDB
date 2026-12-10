@@ -54,7 +54,8 @@ against it with `simdb simulation validate`.
 ## Validate file contents (IDS validator)
 
 To check the contents of IMAS data files, enable a file validator. The
-`ids_validator` uses the `imas-validator` package, which is installed with SimDB.
+`ids_validator` uses the `imas-validator` package, which comes with the `server`
+[extra](../../getting-started/installation.md#optional-extras).
 
 ```ini
 [file_validation]
