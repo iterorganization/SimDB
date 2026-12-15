@@ -159,6 +159,9 @@ if TYPING:
         def rollback(self):
             pass
 
+        def refresh(self, obj: Base):
+            pass
+
         def execute(self, query: Any, *args, **kwargs) -> Any:
             pass
 
