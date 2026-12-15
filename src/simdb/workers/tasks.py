@@ -12,7 +12,7 @@ from celery.signals import worker_ready
 from simdb.checksum import format_checksum, has_algorithm_prefix, hash_file
 from simdb.config import Config
 from simdb.database.database import get_db
-from simdb.database.models import File
+from simdb.database.models import File, Simulation
 from simdb.database.online_migrations import run_online_migrations
 from simdb.email.server import EmailServer
 from simdb.enums import IngestionStatus
@@ -250,6 +250,15 @@ def copy_files_task(
 # so the report of the files already done is recorded before Celery interrupts.
 VALIDATION_DEADLINE_MARGIN = 60
 
+# The statuses a validation outcome may replace; any other status (accepted,
+# deprecated, ...) was set by an admin and is kept.
+_STATUSES_SET_BY_VALIDATION = (
+    None,
+    Simulation.Status.NOT_VALIDATED,
+    Simulation.Status.PASSED,
+    Simulation.Status.FAILED,
+)
+
 
 def _validation_deadline() -> Optional[float]:
     """The :func:`time.monotonic` time after which no new file is validated, or
@@ -299,7 +308,14 @@ def validate_simulation_task(simulation_uuid: UUID):
             report = ValidationReport(
                 error=f"{type(err).__name__}; see the worker log for details"
             )
-        record_validation(simulation, report)
+        # The validation can take up to the soft time limit. Reload so that the
+        # metadata (which holds the status) is written back as it is now, not as
+        # it was loaded, and keep a status an admin set meanwhile.
+        database.session.refresh(simulation)
+        if simulation.status in _STATUSES_SET_BY_VALIDATION:
+            record_validation(simulation, report)
+        else:
+            simulation.validation_report = report.to_dict()
         database.session.commit()
 
         if report.error is not None:

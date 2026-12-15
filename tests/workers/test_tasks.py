@@ -198,7 +198,12 @@ def task_environment(tmp_path):
     config.load = mock.MagicMock()  # ty: ignore[invalid-assignment]
 
     simulation_uuid = uuid1()
-    mock_simulation = mock.MagicMock(uuid=simulation_uuid, inputs=[], outputs=[])
+    mock_simulation = mock.MagicMock(
+        uuid=simulation_uuid,
+        inputs=[],
+        outputs=[],
+        status=Simulation.Status.NOT_VALIDATED,
+    )
     mock_db = mock.MagicMock()
     mock_db.get_simulation.return_value = mock_simulation
 
@@ -283,6 +288,27 @@ def test_validate_simulation_task_records_a_failed_validation(task_environment):
     assert "rule X failed" in body
     assert to_addresses == ["watcher@example.com"]
     env["db"].close.assert_called_once()
+
+
+def test_validate_simulation_task_keeps_a_status_an_admin_set_meanwhile(
+    task_environment,
+):
+    """An admin may accept the simulation while it is being validated: the
+    outcome is stored as the report but does not undo the admin's status."""
+    env = task_environment
+    report = ValidationReport(MetadataReport(error="rule X failed"))
+
+    def admin_accepts(simulation):
+        simulation.status = Simulation.Status.ACCEPTED
+
+    env["db"].session.refresh.side_effect = admin_accepts
+
+    with mock.patch("simdb.workers.tasks.validate_simulation", return_value=report):
+        validate_simulation_task(env["simulation_uuid"])
+
+    assert env["simulation"].status == Simulation.Status.ACCEPTED
+    assert env["simulation"].validation_report == report.to_dict()
+    env["db"].session.commit.assert_called_once()
 
 
 def test_validate_simulation_task_records_a_validation_that_could_not_run(
