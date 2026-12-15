@@ -66,12 +66,11 @@ class SimulationSource(Protocol):
 class RemoteSource:
     """Reads simulations from a SimDB server through its REST API."""
 
-    def __init__(self, api: "RemoteAPI", limit: int = 0):
+    def __init__(self, api: "RemoteAPI"):
         self._api = api
-        self._limit = limit
 
     def list_simulation_ids(self) -> List[str]:
-        sims = self._api.list_simulations(limit=self._limit)
+        sims = self._api.list_simulations()
         return [str(s.uuid) for s in sims]
 
     def get_simulation(self, sim_id: str) -> SimulationDataResponse:

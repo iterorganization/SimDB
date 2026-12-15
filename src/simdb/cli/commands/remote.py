@@ -465,14 +465,6 @@ def remote_trace(api: RemoteAPI, sim_id: str):
 )
 @click.option("--source-folder-host", help="SciCat sourceFolderHost, e.g. sdcc.")
 @click.option(
-    "-l",
-    "--limit",
-    default=0,
-    show_default=True,
-    callback=validate_non_negative,
-    help="Limit number of exported simulations (use 0 for no limit).",
-)
-@click.option(
     "--dry-run",
     is_flag=True,
     help="Map and validate every simulation, but upload nothing.",
@@ -486,7 +478,6 @@ def remote_scicat_export(
     owner: Optional[str],
     access_groups: Tuple[str, ...],
     source_folder_host: Optional[str],
-    limit: int,
     dry_run: bool,
 ):
     """Export simulation metadata from the remote to SciCat.
@@ -514,7 +505,7 @@ def remote_scicat_export(
         source_folder_host=source_folder_host,
     )
     report = scicat.export_simulations(
-        scicat.RemoteSource(api, limit=limit), client, options, dry_run=dry_run
+        scicat.RemoteSource(api), client, options, dry_run=dry_run
     )
 
     verb = "Would export" if dry_run else "Exported"

@@ -37,7 +37,6 @@ Other options:
   `uploaded_by` metadata is used.
 - `--access-group`: add a SciCat `accessGroups` entry. Repeat for several groups.
 - `--source-folder-host`: SciCat `sourceFolderHost`, e.g. the storage cluster.
-- `--limit N`: export at most N simulations (default 0, which means all). The server picks which ones, so use it for trial runs, not to select simulations.
 
 ## What is exported
 
@@ -105,8 +104,7 @@ fails with `403 Forbidden`.
 simdb remote iter scicat-export \
     --scicat-url http://localhost:3000/api/v3 \
     --owner-group ingestor \
-    --contact-email you@example.org \
-    --limit 5
+    --contact-email you@example.org
 ```
 
 Running the same command again should report the simulations as skipped. Stop
