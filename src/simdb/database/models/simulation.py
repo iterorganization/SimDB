@@ -15,7 +15,6 @@ from sqlalchemy.ext.mutable import MutableDict
 from sqlalchemy.orm import relationship
 
 from simdb.enums import IngestionStatus
-from simdb.imas.utils import SimDBUrl
 from simdb.remote.models import (
     IDS_LIST_KEYS,
     FileDataList,
@@ -34,15 +33,15 @@ if "sphinx" in sys.modules:
     ClauseElement.__bool__ = lambda self: True  # type: ignore
 
 
-from simdb.cli.manifest import DataObject, DataType, Manifest
+from simdb.cli.manifest import DataType, Manifest
 from simdb.config.config import Config
 from simdb.docstrings import inherit_docstrings
 from simdb.imas.metadata import load_metadata
 from simdb.imas.utils import (
     check_time,
     extract_ids_occurrence,
-    get_path_for_legacy_uri,
     is_legacy_imas_uri,
+    legacy_to_path_uri,
     list_idss,
     open_imas,
 )
@@ -73,13 +72,6 @@ simulation_watchers = Table(
     Column("simulation_id", sql_types.Integer, ForeignKey("simulations.id")),
     Column("watcher_id", sql_types.Integer, ForeignKey("watchers.id")),
 )
-
-
-def _update_legacy_uri(data_object: DataObject):
-    path = get_path_for_legacy_uri(data_object.uri)
-    qs = dict(data_object.uri.query_params())
-    backend = qs.get("backend", "hdf5")
-    return SimDBUrl.build(scheme="imas", path=backend, query=f"path={path}")
 
 
 class MetaDataWrapper:
@@ -218,7 +210,7 @@ class Simulation(Base):
 
             file = File(input.type, input.uri, all_input_idss, config=config)
             if input.type == DataType.IMAS and is_legacy_imas_uri(input.uri):
-                file.uri = _update_legacy_uri(input)
+                file.uri = legacy_to_path_uri(input.uri)
             self.inputs.append(file)
 
         if all_input_idss:
@@ -245,7 +237,7 @@ class Simulation(Base):
 
             file = File(output.type, output.uri, all_output_idss, config=config)
             if output.type == DataType.IMAS and is_legacy_imas_uri(output.uri):
-                file.uri = _update_legacy_uri(output)
+                file.uri = legacy_to_path_uri(output.uri)
 
             self.outputs.append(file)
 
