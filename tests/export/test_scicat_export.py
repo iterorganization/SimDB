@@ -10,6 +10,7 @@ import pytest
 from simdb.export.scicat import (
     QUERY_BATCH_SIZE,
     SCICAT_QUERY_LIMIT,
+    ExportError,
     ExportOptions,
     connect,
     export_simulations,
@@ -283,3 +284,19 @@ def test_dry_run_uploads_nothing():
     )
     assert client.datasets == {}
     assert report.exported == [str(PARENT_UUID)]
+
+
+@requires_scitacean
+def test_export_stops_when_the_lookup_may_be_cut_off():
+    # Duplicates of one simulation fill a whole SciCat query, so earlier exports
+    # of the other simulations in the batch could be missing from the results.
+    sim = _sim(PARENT_UUID, "parent")
+    client = QueryableFakeClient()
+    for _ in range(SCICAT_QUERY_LIMIT):
+        client.scicat.create_dataset_model(
+            simulation_to_dataset(sim, OPTIONS).make_upload_model()
+        )
+
+    with pytest.raises(ExportError, match="cut off"):
+        export_simulations(FakeSource([sim]), client, OPTIONS)
+    assert len(client.datasets) == SCICAT_QUERY_LIMIT
