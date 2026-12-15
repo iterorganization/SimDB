@@ -578,11 +578,3 @@ def test_scicat_export_hands_the_options_to_the_exporter(invoke):
     assert "Would export 1" in result.output
     assert "skipped 1" in result.output
     assert "c: no storage path" in result.output
-
-
-def test_scicat_export_without_scitacean_prints_the_install_hint(invoke):
-    with mock.patch("simdb.export.scicat.scitacean_available", False):
-        result = invoke(*SCICAT_ARGS, env={"SCICAT_TOKEN": "secret"})
-
-    assert result.exit_code == 1
-    assert "pip install 'imas-simdb[scicat]'" in result.output

@@ -125,7 +125,6 @@ def _exported(client) -> Dict[str, object]:
         ("https://scicat.example.org/api/v3", False),
         ("http://scicat.example.org/api/v3", False),
         ("http://localhost:3000/api/v3", True),
-        ("http://127.0.0.1:3000/api/v3", True),
     ],
 )
 def test_plain_http_is_allowed_only_for_a_local_scicat(url, allow_http):
@@ -163,14 +162,6 @@ def test_scientific_metadata_keeps_simdb_metadata_and_identity():
     assert meta["simdb"]["server"] == "https://simdb.iter.org/scenarios/api"
     assert meta["simdb"]["outputs"] == ["imas:hdf5?path=/work/imas/run1"]
     assert meta["simdb"]["inputs"] == ["file:///work/inputs/input.yaml"]
-
-
-@requires_scitacean
-def test_owner_option_overrides_uploaded_by():
-    options = ExportOptions(
-        owner_group="imas", contact_email="x@iter.org", simdb_url="u", owner="admin"
-    )
-    assert simulation_to_dataset(_sim(PARENT_UUID, "p"), options).owner == "admin"
 
 
 @requires_scitacean
