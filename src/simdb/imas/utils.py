@@ -165,7 +165,7 @@ def _open_legacy(uri: SimDBUrl) -> DBEntry:
     user = qs.get("user")
     database = qs.get("database")
     version = qs.get("version", "3")
-    shot = qs.get("shot", qs.get("pulse"))
+    shot = _legacy_pulse(qs)
     run = qs.get("run")
 
     if backend not in backend_ids:
@@ -234,12 +234,7 @@ def open_imas(uri: SimDBUrl) -> DBEntry:
         if not _is_al5():
             return _open_legacy(uri)
 
-        qs = dict(uri.query_params())
-        path = qs.get("path")
-        if path is None:
-            # A legacy-style URI (no explicit path query): resolve the on-disk
-            # path and rebuild an AL5 URI before opening.
-            uri = legacy_to_path_uri(uri)
+        # AL5 opens legacy (database, pulse, run) URIs directly as well
         imas_uri = str(uri)
     else:
         raise ValueError(f"invalid imas URI: {uri} - invalid scheme")
@@ -277,6 +272,12 @@ def is_legacy_imas_uri(uri: SimDBUrl) -> bool:
     return bool(uri.scheme == "imas" and dict(uri.query_params()).get("path") is None)
 
 
+def _legacy_pulse(qs: dict) -> Optional[str]:
+    if "shot" in qs and "pulse" in qs:
+        raise ValueError("IMAS URI must give either shot or pulse, not both")
+    return qs.get("shot", qs.get("pulse"))
+
+
 def _legacy_backend(uri: SimDBUrl) -> str:
     # The backend is the URI path (imas:hdf5?...); a backend query is still honoured
     return dict(uri.query_params()).get("backend") or str(uri.path).lstrip("/")
@@ -295,7 +296,7 @@ def get_path_for_legacy_uri(uri: SimDBUrl) -> Path:
     user = qs.get("user")
     database = qs.get("database")
     version = qs.get("version", "3")
-    shot = qs.get("shot", qs.get("pulse"))
+    shot = _legacy_pulse(qs)
     run = qs.get("run")
     backend = _legacy_backend(uri)
     if database is None or shot is None or run is None or version is None:
