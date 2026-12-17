@@ -61,6 +61,6 @@ class CustomEncoder(json.JSONEncoder):
                     valid = o[o != INT_MISSING_VALUE]
                 if valid.size == 0:
                     return None
-                return {"min": float(valid.min()), "max": float(valid.max())}
+                return {"min": valid.min().item(), "max": valid.max().item()}
             return o.tolist()
         return super().default(o)

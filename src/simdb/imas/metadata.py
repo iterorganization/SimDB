@@ -7,7 +7,7 @@ import imas.dd_zip
 import imas.ids_defs
 from semantic_version import Version
 
-from simdb.remote.models import _array_to_range
+from simdb.remote.models import _array_to_range, is_invalid_number
 
 
 class MetricException(Exception):
@@ -151,8 +151,8 @@ def load_imas_metadata(ids_dist, entry) -> dict:
         ids = imas.convert_ids(ids, latest_dd_version)
         for node in imas.util.tree_iter(ids):
             value = _array_to_range(node.value)  # type: ignore
-            if value is None:
-                # Array holding only empty (or NaN/inf) values: don't record it
+            if value is None or is_invalid_number(value):
+                # Value or array holding only empty (or NaN/inf) values: don't record it
                 continue
             metadata[extract_ids_path(str(node.coordinates)).replace("/", ".")] = value  # type: ignore
     return metadata
