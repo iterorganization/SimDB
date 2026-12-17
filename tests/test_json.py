@@ -1,7 +1,9 @@
 import datetime
 
+import numpy as np
 import pytest
 
+from simdb.imas.utils import INT_MISSING_VALUE
 from simdb.json import CustomEncoder, json
 
 
@@ -24,3 +26,11 @@ def test_custom_encoder_encodes_datetimes_as_isoformat(value, expected):
     assert json.loads(json.dumps({"when": value}, cls=CustomEncoder)) == {
         "when": expected
     }
+
+
+def test_custom_encoder_keeps_integer_array_bounds_integer():
+    value = np.array([INT_MISSING_VALUE, 0, 1])
+
+    encoded = json.dumps({"boundary.type": value}, cls=CustomEncoder)
+
+    assert encoded == '{"boundary.type": {"min": 0, "max": 1}}'

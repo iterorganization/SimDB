@@ -88,6 +88,13 @@ def _is_empty_int(value: Any) -> bool:
     return isinstance(value, (int, np.integer)) and value == INT_MISSING_VALUE
 
 
+def is_invalid_number(value: Any) -> bool:
+    """Return True for a NaN, +/-inf or IMAS empty number: ingest does not record it."""
+    if isinstance(value, (float, np.floating)):
+        return not _is_valid_float(value)
+    return _is_empty_int(value)
+
+
 def _array_to_range(value: Any, keep_values: bool = False) -> Any:
     """Convert a numeric list or array to a RangeValue (values kept if keep_values)."""
     if value is None:
@@ -111,13 +118,22 @@ def _array_to_range(value: Any, keep_values: bool = False) -> Any:
         if len(value) == 0:
             return value
 
-        try:
-            float_values = [None if _is_empty_int(v) else float(v) for v in value]
-        except (TypeError, ValueError):
-            return value
-        values = [
-            v if v is not None and _is_valid_float(v) else None for v in float_values
-        ]
+        # values keeps the array's positions: None for empty, NaN and inf elements
+        samples = [v for v in value if not _is_empty_int(v)]
+        if all(
+            isinstance(v, (int, np.integer)) and not isinstance(v, bool)
+            for v in samples
+        ):
+            # IMAS INT_1D quantities, such as summary boundary.type, stay integers
+            values = [None if _is_empty_int(v) else int(v) for v in value]
+        else:
+            try:
+                floats = [None if _is_empty_int(v) else float(v) for v in value]
+            except (TypeError, ValueError):
+                return value
+            values = [
+                v if v is not None and _is_valid_float(v) else None for v in floats
+            ]
         valid = [v for v in values if v is not None]
         if not valid:
             return None
@@ -146,9 +162,9 @@ class RangeValue(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    min: float
-    max: float
-    values: Optional[List[Optional[float]]] = None
+    min: Union[int, float]
+    max: Union[int, float]
+    values: Optional[List[Optional[Union[int, float]]]] = None
     """All values in order (None for empty/NaN/inf); only set with keep_values."""
 
     @model_serializer(mode="wrap")
