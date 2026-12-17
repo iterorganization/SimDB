@@ -168,8 +168,8 @@ def register(api, version, namespaces):
 
             Returns the server-side upload behaviour flags clients should honour
             when pushing simulations, such as whether files and IMAS data are
-            copied onto the server, and whether the server automatically
-            validates simulations on push.
+            copied onto the server, whether the server automatically
+            validates simulations on push, and whether it keeps array values.
             """
             config = current_app.simdb_config
             options = {
@@ -178,6 +178,7 @@ def register(api, version, namespaces):
                 "auto_validate": config.get_option(
                     "validation.auto_validate", default=False
                 ),
+                "keep_values": config.get_option("server.keep_values", default=False),
             }
 
             return jsonify(options)

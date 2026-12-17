@@ -30,7 +30,9 @@ from pydantic import (
     Field,
     InstanceOf,
     PlainSerializer,
+    SerializerFunctionWrapHandler,
     field_validator,
+    model_serializer,
     model_validator,
 )
 from pydantic import (
@@ -86,8 +88,8 @@ def _is_empty_int(value: Any) -> bool:
     return isinstance(value, (int, np.integer)) and value == INT_MISSING_VALUE
 
 
-def _array_to_range(value: Any) -> Any:
-    """Convert a numpy array or list to a RangeValue if it contains numeric data."""
+def _array_to_range(value: Any, keep_values: bool = False) -> Any:
+    """Convert a numeric list or array to a RangeValue (values kept if keep_values)."""
     if value is None:
         return None
 
@@ -98,34 +100,63 @@ def _array_to_range(value: Any) -> Any:
         and "bytes" in value
     ):
         np_bytes = base64.decodebytes(value["bytes"].encode())
-        return _array_to_range(np.frombuffer(np_bytes, dtype=value["dtype"]))
+        return _array_to_range(
+            np.frombuffer(np_bytes, dtype=value["dtype"]), keep_values
+        )
 
     if isinstance(value, np.ndarray):
-        value = _array_to_range(value.tolist())
+        value = _array_to_range(value.tolist(), keep_values)
 
     if isinstance(value, (list, tuple)):
         if len(value) == 0:
             return value
 
         try:
-            float_values = [float(v) for v in value if not _is_empty_int(v)]
+            float_values = [None if _is_empty_int(v) else float(v) for v in value]
         except (TypeError, ValueError):
             return value
-        valid = [v for v in float_values if _is_valid_float(v)]
+        values = [
+            v if v is not None and _is_valid_float(v) else None for v in float_values
+        ]
+        valid = [v for v in values if v is not None]
         if not valid:
             return None
-        return RangeValue(min=min(valid), max=max(valid))
+        return RangeValue(
+            min=min(valid), max=max(valid), values=values if keep_values else None
+        )
 
     return value
 
 
+def drop_values(value: Any) -> Any:
+    """Remove the values from a RangeValue (or range dict), keeping min and max."""
+    if isinstance(value, RangeValue):
+        return (
+            value if value.values is None else RangeValue(min=value.min, max=value.max)
+        )
+    if isinstance(value, dict):
+        if "min" in value and "max" in value and "values" in value:
+            return {k: v for k, v in value.items() if k != "values"}
+        return {k: drop_values(v) for k, v in value.items()}
+    return value
+
+
 class RangeValue(BaseModel):
-    """A numeric range with min and max bounds."""
+    """A numeric range with min and max, and optionally all the values."""
 
     model_config = ConfigDict(extra="forbid")
 
     min: float
     max: float
+    values: Optional[List[Optional[float]]] = None
+    """All values in order (None for empty/NaN/inf); only set with keep_values."""
+
+    @model_serializer(mode="wrap")
+    def _drop_none(self, handler: SerializerFunctionWrapHandler) -> Any:
+        data = handler(self)
+        if isinstance(data, dict) and data.get("values") is None:
+            data.pop("values", None)
+        return data
 
 
 class StatusPatchData(BaseModel):
@@ -422,6 +453,8 @@ class SimulationPostData(BaseModel):
     """Whether to add a watcher for this simulation."""
     uploaded_by: Optional[str] = None
     """User who uploaded the simulation."""
+    keep_values: bool = False
+    """Ask the server to store array values, not only min and max."""
 
 
 class ValidationResult(BaseModel):
@@ -817,6 +850,8 @@ class UploadOptions(BaseModel):
     """Whether IMAS data has to be uploaded to the server."""
     auto_validate: bool = True
     """Whether simulations are validated against the server schemas on push."""
+    keep_values: bool = False
+    """Whether the server stores array values when an upload asks for it."""
 
 
 class ValidationSchemaList(RootModel):

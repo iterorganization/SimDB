@@ -114,11 +114,12 @@ def extract_ids_path(coords_str: str) -> str:
     return path
 
 
-def load_imas_metadata(ids_dist, entry) -> dict:
+def load_imas_metadata(ids_dist, entry, keep_values: bool = False) -> dict:
     """
     Load metadata from IMAS entry.
     :param ids_list: Dictionary where keys are IDS names and values are configurations.
     :param entry: IMAS entry object.
+    :param keep_values: keep all array values, not only min and max.
     :return: Dictionary containing metadata.
     """
 
@@ -150,7 +151,7 @@ def load_imas_metadata(ids_dist, entry) -> dict:
         ids = entry.get(ids_name, autoconvert=False)
         ids = imas.convert_ids(ids, latest_dd_version)
         for node in imas.util.tree_iter(ids):
-            value = _array_to_range(node.value)  # type: ignore
+            value = _array_to_range(node.value, keep_values)  # type: ignore
             if value is None:
                 # Array holding only empty (or NaN/inf) values: don't record it
                 continue

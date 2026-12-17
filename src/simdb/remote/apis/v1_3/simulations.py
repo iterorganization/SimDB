@@ -14,6 +14,7 @@ from simdb.remote.apis.v1_2.simulations import (
     SimulationPackage,
     SimulationTrace,
     ValidateSimulation,
+    _check_keep_values,
 )
 from simdb.remote.apis.v1_2.simulations import SimulationList as SimulationListV12
 from simdb.remote.core.auth import User, requires_auth
@@ -81,6 +82,7 @@ class SimulationList(SimulationListV12):
         user: User,
         body: Annotated[SimulationPostData, Body()],
     ) -> SimulationPostResponse:
+        _check_keep_values(body)
         simulation_data = body.model_copy(deep=True)
 
         # Clear the file inputs and outputs.
