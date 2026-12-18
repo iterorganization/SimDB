@@ -101,6 +101,7 @@ reference/server-configuration
 reference/manifest-format
 reference/uri-schemes
 reference/query-operators
+reference/validation-report
 reference/rest-api
 reference/python-api/index
 ```

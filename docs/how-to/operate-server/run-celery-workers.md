@@ -47,16 +47,20 @@ celery -A simdb.workers.celery flower --port=5555
 | --- | --- |
 | `copy_files_task` | Copies input and output files to the server's upload folder and updates the ingestion status. |
 | `complete_ingestion_task` | Marks a simulation as fully ingested. |
-| `validate_imas_task` | Runs validation checks on IMAS data. |
+| `validate_simulation_task` | Validates a completed simulation's metadata and output files when `auto_validate` is set. See [Configure validation](configure-validation.md). |
 | `send_email_task` | Sends email notifications. |
 | `fail_stale_ingestions_task` | Periodic sweep that fails simulations stuck in a non-terminal ingestion state. |
 
 ## Recover stuck ingestions
 
-A simulation moves through non-terminal ingestion states (`QUEUED`, `COPYING`)
-before reaching a terminal one (`COMPLETED`, `COPY_FAILED`,
-`VALIDATION_FAILED`), and it can only be deleted once it reaches a terminal
-state. Three mechanisms keep it from getting stuck:
+A simulation moves through non-terminal ingestion states (`QUEUED`, `COPYING`,
+`COPIED`) before reaching a terminal one (`COMPLETED`, `COPY_FAILED`), and it
+can only be deleted once it reaches a terminal state. Validation does not
+change the ingestion state. Simulations left in the old `VALIDATING` or
+`VALIDATED` states are marked `COPY_FAILED` by the stale sweep;
+`VALIDATION_FAILED` is terminal and stays.
+
+Three mechanisms keep a simulation from getting stuck:
 
 1. A task that raises is caught, and the simulation is marked `COPY_FAILED`.
 2. A task that hangs is stopped by `task_soft_time_limit` and then marked

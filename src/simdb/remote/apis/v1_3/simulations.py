@@ -1,11 +1,10 @@
-import datetime
 from typing import Annotated, Optional
 
+from celery import chain
 from flask_restx import Namespace, Resource
 
 from simdb.database.models import metadata as models_meta
 from simdb.database.models import simulation as models_sim
-from simdb.database.models import watcher as models_watcher
 from simdb.enums import IngestionStatus
 from simdb.imas.utils import SimDBUrl
 from simdb.remote.apis.v1_2.simulations import (
@@ -14,6 +13,7 @@ from simdb.remote.apis.v1_2.simulations import (
     SimulationPackage,
     SimulationTrace,
     ValidateSimulation,
+    record_upload,
 )
 from simdb.remote.apis.v1_2.simulations import SimulationList as SimulationListV12
 from simdb.remote.core.auth import User, requires_auth
@@ -34,6 +34,7 @@ from simdb.workers.tasks import (
     cleanup_http_staging_task,
     complete_ingestion_task,
     copy_files_task,
+    validate_simulation_task,
 )
 
 api = Namespace("simulations", path="/")
@@ -81,6 +82,14 @@ class SimulationList(SimulationListV12):
         user: User,
         body: Annotated[SimulationPostData, Body()],
     ) -> SimulationPostResponse:
+        """Register a simulation and ingest its files in the background.
+
+        The files are copied by a Celery worker from the given partition URIs,
+        after which the ingestion is COMPLETED. Poll the status endpoint to
+        follow it. When the server validates uploads automatically the worker
+        then validates the simulation separately, recording the outcome in the
+        simulation status without holding up the ingestion.
+        """
         simulation_data = body.model_copy(deep=True)
 
         # Clear the file inputs and outputs.
@@ -88,20 +97,7 @@ class SimulationList(SimulationListV12):
         simulation_data.simulation.outputs = FileDataList()
         simulation_data.simulation.inputs = FileDataList()
         simulation = models_sim.Simulation.from_data_model(simulation_data.simulation)
-
-        # Simulation Upload (Push) Date
-        simulation.datetime = datetime.datetime.now()
-
-        uploaded_by = body.uploaded_by or user.email or user.name or "anonymous"
-
-        simulation.set_meta("uploaded_by", uploaded_by)
-
-        if body.add_watcher:
-            simulation.watchers.append(
-                models_watcher.Watcher(
-                    user.name, user.email, models_watcher.Notification.ALL
-                )
-            )
+        record_upload(simulation, body, user)
 
         _set_alias(simulation, body.simulation.alias)
 
@@ -118,6 +114,8 @@ class SimulationList(SimulationListV12):
         # The complete job will set simulation.ingestion_status = Completed
         complete = complete_ingestion_task.si(simulation.uuid)
 
+        pipeline = [copy_files, complete]
+
         # Files uploaded over HTTP are staged in the ``http`` partition; once
         # copied into the upload folder, remove those staged duplicates.
         all_files = [*body.simulation.inputs.root, *body.simulation.outputs.root]
@@ -125,12 +123,17 @@ class SimulationList(SimulationListV12):
             cleanup = cleanup_http_staging_task.si(simulation.uuid)
             copy_files.link_error(cleanup)
             complete.link_error(cleanup)
-            chain = copy_files | complete | cleanup
-        else:
-            chain = copy_files | complete
+            pipeline.append(cleanup)
+
+        if current_app.simdb_config.get_option(
+            "validation.auto_validate", default=False
+        ):
+            # Validation follows the completed ingestion and does not change
+            # the ingestion status, so clients need not wait for it.
+            pipeline.append(validate_simulation_task.si(simulation.uuid))
 
         try:
-            _ = chain.apply_async()
+            _ = chain(*pipeline).apply_async()
         except Exception as err:
             simulation.ingestion_status = IngestionStatus.COPY_FAILED
             current_app.db.session.commit()

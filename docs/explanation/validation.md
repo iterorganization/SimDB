@@ -58,7 +58,10 @@ and runs when the server is set to validate uploads automatically.
   push, so you can fix problems early.
 - **On the server**, when `auto_validate` is enabled, uploaded simulations are
   validated automatically (including any configured file validation). With
-  `error_on_fail` enabled, simulations that fail are rejected.
+  `error_on_fail` enabled, failing v1.2 uploads are rejected. v1.3 uploads are
+  validated in the background after ingestion and are always kept (see
+  [Configure validation](../how-to/operate-server/configure-validation.md)).
 
-The outcome is reflected in the simulation's
-[status](concepts.md#status-and-lifecycle).
+The outcome sets the simulation's [status](concepts.md#status-and-lifecycle).
+The full result is stored as a [validation report](../reference/validation-report.md),
+kept apart from the metadata so only the server can write it.
