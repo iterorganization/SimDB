@@ -43,8 +43,10 @@ imas:<backend>?path=<path>
 | `backend` | Backend used to open the data, for example `hdf5` or `mdsplus`. |
 | `path` | Path to the folder containing the IMAS data files. |
 
-Alternatively, an entry can be addressed by shot, run, and database instead of a
-path: `imas:<backend>?shot=<shot>&run=<run>&database=<database>`.
+Alternatively, an entry can be addressed by pulse, run, and database instead of a
+path: `imas:<backend>?user=<user>;pulse=<pulse>;run=<run>;database=<database>;version=<version>`.
+`shot` is accepted in place of `pulse`, and `&` in place of `;`. `user` and
+`version` are optional (default: your own `~/public/imasdb`, version 3).
 
 Examples:
 

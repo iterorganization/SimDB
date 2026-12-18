@@ -1,6 +1,9 @@
 from pathlib import Path
 
-from simdb.imas.utils import SimDBUrl, imas_files
+import pytest
+from pydantic import TypeAdapter
+
+from simdb.imas.utils import SimDBUrl, get_path_for_legacy_uri, imas_files
 
 # Tests for simdb.imas.utils.imas_files.
 #
@@ -42,3 +45,29 @@ def test_hdf5_files_returns_absolute_paths(tmp_path):
     uri = SimDBUrl(f"imas:hdf5?path={tmp_path}")
     result = imas_files(uri)
     assert all(p.is_absolute() for p in result)
+
+
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "imas:hdf5?user=/imasdb;pulse=1;run=2;database=test;version=3",
+        "imas:hdf5?user=/imasdb&pulse=1&run=2&database=test&version=3",
+        "imas:hdf5?user=/imasdb;shot=1;run=2;database=test",
+        "imas:?backend=hdf5&user=/imasdb&shot=1&run=2&database=test",
+    ],
+)
+def test_legacy_uri_path(uri):
+    path = get_path_for_legacy_uri(TypeAdapter(SimDBUrl).validate_python(uri))
+    assert path == Path("/imasdb/test/3/1/2")
+
+
+def test_legacy_mdsplus_uri_path_stops_at_version():
+    uri = "imas:mdsplus?user=/imasdb;pulse=1;run=2;database=test"
+    path = get_path_for_legacy_uri(TypeAdapter(SimDBUrl).validate_python(uri))
+    assert path == Path("/imasdb/test/3")
+
+
+def test_legacy_uri_rejects_shot_and_pulse():
+    uri = "imas:hdf5?user=/imasdb;shot=1;pulse=1;run=2;database=test"
+    with pytest.raises(ValueError, match="shot or pulse"):
+        get_path_for_legacy_uri(TypeAdapter(SimDBUrl).validate_python(uri))

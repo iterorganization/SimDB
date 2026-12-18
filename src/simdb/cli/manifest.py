@@ -238,10 +238,12 @@ class DataObject(BaseModel):
         if v.scheme == "imas":
             qs = dict(v.query_params())
             if "path" not in qs and (
-                "shot" not in qs or "run" not in qs or "database" not in qs
+                ("shot" not in qs and "pulse" not in qs)
+                or "run" not in qs
+                or "database" not in qs
             ):
                 raise ValueError(
-                    "no path or (shot, run, database) provided in IMAS uri"
+                    "no path or (pulse, run, database) provided in IMAS uri"
                 )
 
         elif v.scheme == "file":
