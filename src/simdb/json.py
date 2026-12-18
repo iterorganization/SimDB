@@ -46,7 +46,7 @@ class CustomEncoder(json.JSONEncoder):
 
     def default(self, o: Any) -> Any:
         if isinstance(o, RangeValue):
-            return {"min": o.min, "max": o.max}
+            return o.model_dump()
         elif isinstance(o, uuid.UUID):
             return {"_type": "uuid.UUID", "hex": o.hex}
         elif isinstance(o, (datetime.datetime, datetime.date, datetime.time)):

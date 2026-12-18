@@ -56,6 +56,7 @@ from simdb.remote.models import (
     SimulationTraceData,
     StatusPatchData,
     ValidationResult,
+    drop_values,
 )
 from simdb.validation import ValidationError, Validator
 from simdb.validation.file import find_file_validator
@@ -172,6 +173,16 @@ def _build_trace(sim_id: str) -> SimulationTraceData:
     return data
 
 
+def _check_keep_values(body: SimulationPostData) -> None:
+    """Keep array values only if the upload asks and the server allows it."""
+    if body.keep_values:
+        if not current_app.simdb_config.get_option("server.keep_values", default=False):
+            raise ResponseException("This server does not keep array values.")
+        return
+    for item in body.simulation.metadata.root:
+        item.value = drop_values(item.value)
+
+
 def _staging_path(
     path: Path, common_root: Optional[Path], staging_dir: Path, is_file: bool = True
 ) -> Path:
@@ -264,6 +275,7 @@ class SimulationList(Resource):
         earlier one, the replaced simulation is marked deprecated. An alias may
         be requested; aliases ending in ``-`` or ``#`` are auto-numbered.
         """
+        _check_keep_values(body)
         simulation = models_sim.Simulation.from_data_model(body.simulation)
 
         # Simulation Upload (Push) Date

@@ -44,6 +44,7 @@ See [Set up PostgreSQL](../how-to/operate-server/set-up-postgresql.md).
 | `imas_remote_substitution` | No | `True`/`False`: rewrite ingested IMAS URIs to UDA remote access URIs (see `imas_remote_host`). When `False`, IMAS URIs keep their local `imas:<backend>?path=<path>` form. Defaults to `True` if `imas_remote_host` is set, otherwise `False`. Setting it to `True` without `imas_remote_host` makes IMAS ingestion fail. |
 | `copy_files` | No | `True`/`False`: copy uploaded data files into the server's storage. Defaults to `True`. |
 | `copy_ids` | No | `True`/`False`: copy uploaded IMAS IDS data into the server's storage. Defaults to `True`. |
+| `keep_values` | No | `True`/`False`: store all values of metadata arrays (`{min, max, values}`) for uploads that ask for it with `keep_values`. Other uploads keep only `{min, max}`. Defaults to `False`. |
 | `user_upload_folder` | No | Optional staging directory clients upload into before ingest (returned by the `staging_dir` endpoint). Falls back to `upload_folder` if unset. |
 | `max_append_size` | No | Maximum size in bytes of a single resumable-upload chunk, advertised to clients via the `Upload-Limit` header. Defaults to `8388608` (8 MiB). Lower it to fit a reverse proxy's request body limit. |
 

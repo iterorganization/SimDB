@@ -1340,13 +1340,18 @@ class RemoteAPI:
         self,
         simulation: Simulation,
         add_watcher: bool = False,
+        keep_values: bool = False,
     ):
         """Push a simulation by uploading its files over resumable HTTP.
 
         Unlike :meth:`push_local_simulation` (which requires a filesystem shared
         with the server), this uploads the file bytes to the server's ``http``
         partition using a resumable protocol, then pushes the metadata.
+
+        With ``keep_values`` the server stores array values, not only min and max.
         """
+        if keep_values and not self.get_upload_options().keep_values:
+            raise APIError("This server does not keep array values.")
         sim_data = simulation.to_model(recurse=True)
 
         inputs = _expand_directories_http(sim_data.inputs.root, simulation.uuid)
@@ -1367,6 +1372,7 @@ class RemoteAPI:
             simulation=sim_data,
             add_watcher=add_watcher,
             uploaded_by=str(uploaded_by) if uploaded_by is not None else None,
+            keep_values=keep_values,
         )
         self.post("simulations", data=post_data)
 
