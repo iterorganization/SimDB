@@ -15,6 +15,7 @@ def test_imas_values_without_a_valid_value_are_not_recorded():
     summary.global_quantities.b0.value = np.array([5.3])
     entry = mock.Mock()
     entry.get.return_value = summary
+    entry.list_all_occurrences.return_value = [0]
 
     metadata = load_imas_metadata({"summary": {}}, entry)
 
