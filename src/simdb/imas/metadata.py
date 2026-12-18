@@ -147,6 +147,8 @@ def load_imas_metadata(ids_dist, entry) -> dict:
 
     metadata = {"metadata_dd_version": latest_dd_version}
     for ids_name, _v in ids_dist.items():
+        if 0 not in entry.list_all_occurrences(ids_name):
+            continue  # e.g. no summary IDS: nothing to extract
         ids = entry.get(ids_name, autoconvert=False)
         ids = imas.convert_ids(ids, latest_dd_version)
         for node in imas.util.tree_iter(ids):

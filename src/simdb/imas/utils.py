@@ -257,8 +257,10 @@ def imas_timestamp(uri: SimDBUrl) -> datetime:
     @return: the timestamp as a datetime object
     """
     entry = open_imas(uri)
-    ids_obj = entry.get("summary", autoconvert=False, lazy=True)
-    creation = ids_obj.ids_properties.creation_date
+    creation = None
+    if 0 in entry.list_all_occurrences("summary"):
+        ids_obj = entry.get("summary", autoconvert=False, lazy=True)
+        creation = ids_obj.ids_properties.creation_date
     if creation:
         try:
             timestamp = parser.parse(creation)
