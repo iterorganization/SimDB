@@ -36,7 +36,7 @@ edit `config/simdb.cfg` to configure the deployment. A starting point:
 flask_env = development
 debug = True
 testing = True
-secret_key = CHANGE_ME
+secret_key = <long random string>
 
 [authentication]
 type = None
@@ -45,7 +45,7 @@ type = None
 upload_folder = /data/simdb/simulations
 port = 5000
 ssl_enabled = False
-admin_password = CHANGE_ME
+admin_password = <strong password>
 imas_remote_host = localhost
 imas_remote_substitution = True
 
@@ -54,7 +54,7 @@ type = postgres
 host = postgres
 port = 5432
 user = simdb
-password = simdb
+password = <database password>
 db_name = simdb
 
 [validation]
@@ -69,6 +69,11 @@ result_backend = redis://redis:6379/0
 [partition]
 data = /data/simdb/partition
 ```
+
+The shipped `config/simdb.cfg` leaves `secret_key`, `admin_password` and the
+database `password` commented out, so a deployment can't run on a default secret.
+Uncomment them and set your own values, and don't commit them. The database
+password must match `POSTGRES_PASSWORD` in `docker-compose.yml`.
 
 Note that `[database].host` is `postgres` (the Compose service name) and the
 Celery broker points at the `redis` service. The `[server].port` value must
