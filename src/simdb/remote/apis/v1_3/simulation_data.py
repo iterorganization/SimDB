@@ -75,17 +75,20 @@ def _get_coordinates(node: IDSPrimitive, ids_name: str) -> list:
     coords = []
     for i in range(node.metadata.ndim):
         coord = node.coordinates[i]
-        if isinstance(coord, IDSPrimitive):
-            data = (
-                _to_python(coord.value)
-                if coord.has_value
-                else list(range(node.shape[i]))
-            )
+        if isinstance(coord, IDSPrimitive) and coord.has_value:
             coords.append(
                 QuantityData(
                     name=f"{ids_name}/{coord._path}",
                     units=coord.metadata.units or "",
-                    data=data,
+                    data=_to_python(coord.value),
+                )
+            )
+        elif isinstance(coord, IDSPrimitive):
+            coords.append(
+                QuantityData(
+                    name=f"dim_{i + 1}",
+                    units="",
+                    data=list(range(node.shape[i])),
                 )
             )
         else:
@@ -162,9 +165,14 @@ def _build_nonlazy_ids(
     resolved_node: IDSPrimitive,
     stored_version: str,
 ) -> IDSToplevel:
-    """Return a non-lazy IDS in *stored_version*"""
+    """Return a non-lazy IDS in *stored_version* holding *resolved_node* and its
+    populated coordinates (e.g. ``time``), so they survive the DD conversion."""
     nonlazy: IDSToplevel = IDSFactory(stored_version).new(ids_name)
     _copy_ids_properties(lazy_ids.ids_properties, nonlazy.ids_properties)
+    for i in range(resolved_node.metadata.ndim):
+        coord = resolved_node.coordinates[i]
+        if isinstance(coord, IDSPrimitive) and coord.has_value:
+            _set_path_value(nonlazy, coord._path, coord.value)
     _set_path_value(nonlazy, resolved_node._path, resolved_node.value)
     return nonlazy
 
