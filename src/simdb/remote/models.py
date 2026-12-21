@@ -407,6 +407,8 @@ class SimulationDataResponse(SimulationData):
     """Parent simulations."""
     children: List[SimulationReference]
     """Child simulations."""
+    ingestion_status: Optional[IngestionStatus] = None
+    """Ingestion status; None from servers that predate this field."""
 
 
 class SimulationPatchResponse(BaseModel):

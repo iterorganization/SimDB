@@ -7,6 +7,8 @@ from pprint import pprint
 from typing import TYPE_CHECKING, List, Optional, Tuple, Type, Union
 
 import click
+from rich.console import Console
+from rich.progress import Progress
 from semantic_version import Version
 
 from simdb.cli.remote_api import RemoteAPI
@@ -504,14 +506,25 @@ def remote_scicat_export(
         access_groups=access_groups,
         source_folder_host=source_folder_host,
     )
-    report = scicat.export_simulations(
-        scicat.RemoteSource(api), client, options, dry_run=dry_run
-    )
+    with Progress(console=Console(stderr=True), transient=True) as bar:
+        task = bar.add_task("Checking SciCat", total=None)
+
+        def on_progress(phase: str, done: int, total: int) -> None:
+            bar.update(task, description=phase, completed=done, total=total)
+
+        report = scicat.export_simulations(
+            scicat.RemoteSource(api),
+            client,
+            options,
+            dry_run=dry_run,
+            on_progress=on_progress,
+        )
 
     verb = "Would export" if dry_run else "Exported"
     click.echo(
         f"{verb} {len(report.exported)} simulation(s), "
-        f"skipped {len(report.skipped)} already in SciCat, "
+        f"skipped {len(report.skipped)} already in SciCat and "
+        f"{len(report.not_ingested)} not fully ingested, "
         f"{len(report.failed)} failed."
     )
     for sim_id, error in report.failed.items():

@@ -468,6 +468,7 @@ class Simulation(Base):
             metadata=metadata,
             parents=[],
             children=[],
+            ingestion_status=self.ingestion_status,
         )
 
     def to_model_trace(

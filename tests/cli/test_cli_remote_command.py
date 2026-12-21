@@ -574,7 +574,8 @@ def test_scicat_export_hands_the_options_to_the_exporter(invoke):
     assert options.owner_group == "imas"
     assert options.contact_email == "imas-support@iter.org"
     assert list(options.access_groups) == ["ukaea"]
-    assert kwargs == {"dry_run": True}
+    assert kwargs["dry_run"] is True
+    assert callable(kwargs["on_progress"])
     assert "Would export 1" in result.output
     assert "skipped 1" in result.output
     assert "c: no storage path" in result.output

@@ -11,12 +11,14 @@ Requires the optional ``scicat`` extra (``pip install imas-simdb[scicat]``).
 
 import os.path
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import PurePosixPath
 from typing import (
     TYPE_CHECKING,
     Any,
+    Callable,
     Dict,
     Iterable,
     List,
@@ -29,6 +31,7 @@ from urllib.parse import urlparse
 from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from simdb.database.models.utils import unflatten_dict
+from simdb.enums import IngestionStatus
 from simdb.imas.utils import SimDBUrl, is_legacy_imas_uri
 from simdb.remote.models import FileData, SimulationDataResponse
 
@@ -53,6 +56,12 @@ SCICAT_QUERY_LIMIT = 100
 QUERY_BATCH_SIZE = 50
 """Simulations looked up per SciCat query. Kept below ``SCICAT_QUERY_LIMIT`` so a
 simulation that was exported more than once does not push a batch over it."""
+
+FETCH_WORKERS = 8
+"""Simulations read from SimDB at once; each read is one HTTP round trip."""
+
+ProgressCallback = Callable[[str, int, int], None]
+"""Called with (phase, done, total) as the export advances."""
 
 
 class SimulationSource(Protocol):
@@ -95,6 +104,8 @@ class ExportReport:
     exported: List[str] = field(default_factory=list)
     skipped: List[str] = field(default_factory=list)
     """Already in SciCat from an earlier run."""
+    not_ingested: List[str] = field(default_factory=list)
+    """Ingestion still running or failed on the server, so files may be missing."""
     failed: Dict[str, str] = field(default_factory=dict)
     """SimDB UUID -> error message."""
 
@@ -176,32 +187,46 @@ def export_simulations(
     options: ExportOptions,
     *,
     dry_run: bool = False,
+    on_progress: Optional[ProgressCallback] = None,
 ) -> ExportReport:
     """Export every simulation from ``source`` to SciCat.
 
     SciCat is searched up front, in batches, for the simulations exported earlier;
     those are skipped without fetching their details from SimDB. The rest are
-    exported oldest first and always after their parents, so a child's
-    ``inputDatasets`` can point at them. One failing simulation does not stop the
+    read from SimDB in parallel; those whose ingestion has not completed are left
+    out (see ``ExportReport.not_ingested``). The others are exported oldest first
+    and always after their parents, so a child's ``inputDatasets`` can point at
+    them. One failing simulation does not stop the
     others; see ``ExportReport.failed``.
     """
     report = ExportReport()
+    progress = on_progress or (lambda phase, done, total: None)
     # SimDB UUID -> SciCat PID, for earlier runs and (as it goes) this one.
     sim_ids = source.list_simulation_ids()
     pids = _exported_pids(client, sim_ids)
+    report.skipped = [s for s in sim_ids if s in pids]
+    to_read = [s for s in sim_ids if s not in pids]
     sims: List[SimulationDataResponse] = []
-    for sim_id in sim_ids:
-        if sim_id in pids:
-            report.skipped.append(sim_id)
-            continue
-        try:
-            sims.append(source.get_simulation(sim_id))
-        except Exception as err:  # report and continue with the rest
-            report.failed[sim_id] = f"could not read from SimDB: {err}"
+    with ThreadPoolExecutor(FETCH_WORKERS) as pool:
+        futures = [pool.submit(source.get_simulation, s) for s in to_read]
+        for done, (sim_id, future) in enumerate(zip(to_read, futures), 1):
+            try:
+                sim = future.result()
+            except Exception as err:  # report and continue with the rest
+                sim = None
+                report.failed[sim_id] = f"could not read from SimDB: {err}"
+            progress("Reading from SimDB", done, len(to_read))
+            if sim is None:
+                continue
+            if sim.ingestion_status not in (None, IngestionStatus.COMPLETED):
+                report.not_ingested.append(sim_id)
+            else:
+                sims.append(sim)
     # Parents outside this run may have been exported by an earlier one.
     other_parents = {str(p.uuid) for s in sims for p in s.parents} - set(sim_ids)
     pids.update(_exported_pids(client, sorted(other_parents)))
-    for sim in _parents_first(sims):
+    phase = "Validating" if dry_run else "Exporting to SciCat"
+    for done, sim in enumerate(_parents_first(sims), 1):
         sim_uuid = str(sim.uuid)
         try:
             parent_pids = [
@@ -218,6 +243,7 @@ def export_simulations(
             report.exported.append(sim_uuid)
         except Exception as err:  # report and continue with the rest
             report.failed[sim_uuid] = str(err)
+        progress(phase, done, len(sims))
     return report
 
 

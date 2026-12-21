@@ -7,6 +7,7 @@ from uuid import UUID
 
 import pytest
 
+from simdb.enums import IngestionStatus
 from simdb.export.scicat import (
     QUERY_BATCH_SIZE,
     SCICAT_QUERY_LIMIT,
@@ -265,6 +266,35 @@ def test_simulation_without_files_is_reported_as_failed_and_others_continue():
 
     assert report.exported == [str(PARENT_UUID)]
     assert "storage path" in report.failed[str(NO_FILES_UUID)]
+
+
+@requires_scitacean
+def test_simulations_whose_ingestion_did_not_complete_are_left_out():
+    failed_status = _sim(
+        PARENT_UUID, "failed", metadata=[{"element": "status", "value": "failed"}]
+    )
+    copy_failed = _sim(CHILD_UUID, "copy-failed").model_copy(
+        update={"ingestion_status": IngestionStatus.COPY_FAILED}
+    )
+    client = QueryableFakeClient()
+    progress = []
+
+    report = export_simulations(
+        FakeSource([failed_status, copy_failed]),
+        client,
+        OPTIONS,
+        on_progress=lambda *args: progress.append(args),
+    )
+
+    # A simulation with status "failed" is still exported.
+    assert report.exported == [str(PARENT_UUID)]
+    assert report.not_ingested == [str(CHILD_UUID)]
+    assert set(_exported(client)) == {str(PARENT_UUID)}
+    assert progress == [
+        ("Reading from SimDB", 1, 2),
+        ("Reading from SimDB", 2, 2),
+        ("Exporting to SciCat", 1, 1),
+    ]
 
 
 @requires_scitacean

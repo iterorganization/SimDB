@@ -1,10 +1,13 @@
 # Export simulations to SciCat
 
-`simdb remote scicat-export` copies the metadata of every simulation on a SimDB server into a [SciCat](https://scicatproject.github.io/) catalogue. No data files are copied; SciCat records where they are stored.
+`simdb remote scicat-export` copies the metadata of the simulations on a SimDB server into a [SciCat](https://scicatproject.github.io/) catalogue. No data files are copied; SciCat records where they are stored. Every
+simulation is exported whatever its status (including `failed`), except those
+whose ingestion is still running or failed on the server; a later run picks
+them up once ingestion has completed.
 
 ## Install
 
-The exporter needs [Scitacean](https://www.scicat-project.org/scitacean/):
+The exporter needs [Scitacean](https://www.scicatproject.org/scitacean/):
 
 ```bash
 pip install 'imas-simdb[scicat]'
@@ -28,8 +31,11 @@ The SciCat URL must use HTTPS. Plain HTTP is only accepted for a SciCat running
 on the same machine (`localhost`, `127.0.0.1` or `::1`), for testing.
 
 `--dry-run` maps and validates every simulation without uploading anything.
-Drop it to do the export. The command prints how many simulations were
-exported, skipped and failed, and exits with status 1 if any failed.
+Drop it to do the export. A progress bar shows each phase. Each simulation
+takes one request to SimDB (eight run at once) and one to SciCat, so the first
+export of a large server takes a few minutes. The command then prints how many
+simulations were exported, skipped and failed, and exits with status 1 if any
+failed.
 
 Other options:
 
