@@ -294,7 +294,9 @@ def pydantic_validate(
                     mimetype="application/json",
                 )
             except ServerException as err:
-                logger.error("Server error in %s: %s", f.__qualname__, err.message)
+                logger.error(
+                    "Server error in %s: %s", f.__qualname__, err.message, exc_info=err
+                )
                 return Response(
                     response=_error_model(error=err.message).model_dump_json(
                         exclude_none=False

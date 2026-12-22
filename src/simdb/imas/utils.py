@@ -1,4 +1,5 @@
 import os
+import threading
 from datetime import datetime
 from pathlib import Path
 from typing import Any, List, Optional
@@ -12,6 +13,9 @@ from imas import DBEntry
 from pydantic import AnyUrl, TypeAdapter
 
 from simdb.config import Config
+
+# Serialises IMAS opens, which are not thread-safe.
+_IMAS_OPEN_LOCK = threading.Lock()
 
 
 class ImasError(Exception):
@@ -207,11 +211,12 @@ def _open_legacy(uri: SimDBUrl) -> DBEntry:
     return entry
 
 
-def open_imas(uri: SimDBUrl) -> DBEntry:
+def open_imas(uri: SimDBUrl, dd_version: Optional[str] = None) -> DBEntry:
     """
     Open an IMAS URI and return the IMAS entry object.
 
     @param uri: the IMAS URI to open
+    @param dd_version: the Data Dictionary version to open the entry with
     @return: the IMAS data entry object
     """
 
@@ -241,8 +246,10 @@ def open_imas(uri: SimDBUrl) -> DBEntry:
     else:
         raise ValueError(f"invalid imas URI: {uri} - invalid scheme")
 
+    kwargs = {} if dd_version is None else {"dd_version": dd_version}
     try:
-        entry = imas.DBEntry(imas_uri, "r")
+        with _IMAS_OPEN_LOCK:
+            entry = imas.DBEntry(imas_uri, "r", **kwargs)
     except Exception as err:
         raise ImasError(f"failed to open IMAS data with URI {uri}") from err
 

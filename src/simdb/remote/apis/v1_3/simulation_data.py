@@ -243,6 +243,32 @@ def _get_ids_node(
     return node
 
 
+def _open_in_stored_dd_version(uri: SimDBUrl, ids_name: str, occurrence: int):
+    """Open *uri*; remote (UDA) entries are opened in the IDS's stored DD version."""
+    entry = open_imas(uri)
+    if not uri.host:
+        return entry
+    try:
+        ids_obj = entry.get(
+            ids_name,
+            occurrence,
+            lazy=True,
+            autoconvert=False,
+            ignore_unknown_dd_version=True,
+        )
+        stored_version = str(ids_obj.ids_properties.version_put.data_dictionary)
+    except Exception:
+        return entry
+    if not stored_version or stored_version == entry.factory.version:
+        return entry
+    try:
+        stored_entry = open_imas(uri, dd_version=stored_version)
+    except ImasError:
+        return entry
+    entry.close()
+    return stored_entry
+
+
 class _SimulationImasFile(NamedTuple):
     simulation: Any
     imas_file: Any
@@ -288,7 +314,7 @@ class SimulationImasData(Resource):
                 qs = dict(imas_uri.query_params())
                 if "cache_mode" not in qs:
                     imas_uri = SimDBUrl(str(imas_uri) + "&cache_mode=none")
-            entry = open_imas(imas_uri)
+            entry = _open_in_stored_dd_version(imas_uri, ids_name, occurrence)
             with entry:
                 node = _get_ids_node(
                     entry,
