@@ -14,8 +14,8 @@ from pydantic import AnyUrl, TypeAdapter
 
 from simdb.config import Config
 
-# Serialises IMAS opens, which are not thread-safe.
-_IMAS_OPEN_LOCK = threading.Lock()
+# Serialises IMAS-Python calls, which are not thread-safe.
+IMAS_LOCK = threading.RLock()
 
 
 class ImasError(Exception):
@@ -248,7 +248,7 @@ def open_imas(uri: SimDBUrl, dd_version: Optional[str] = None) -> DBEntry:
 
     kwargs = {} if dd_version is None else {"dd_version": dd_version}
     try:
-        with _IMAS_OPEN_LOCK:
+        with IMAS_LOCK:
             entry = imas.DBEntry(imas_uri, "r", **kwargs)
     except Exception as err:
         raise ImasError(f"failed to open IMAS data with URI {uri}") from err

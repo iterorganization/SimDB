@@ -15,6 +15,7 @@ from imas.ids_toplevel import IDSToplevel
 from simdb.cli.manifest import DataType
 from simdb.database import DatabaseError
 from simdb.imas.utils import (
+    IMAS_LOCK,
     ImasError,
     SimDBUrl,
     open_imas,
@@ -314,21 +315,22 @@ class SimulationImasData(Resource):
                 qs = dict(imas_uri.query_params())
                 if "cache_mode" not in qs:
                     imas_uri = SimDBUrl(str(imas_uri) + "&cache_mode=none")
-            entry = _open_in_stored_dd_version(imas_uri, ids_name, occurrence)
-            with entry:
-                node = _get_ids_node(
-                    entry,
-                    ids_name,
-                    occurrence,
-                    ids_path,
-                    dd_version=params.dd_version,
-                )
-                coordinates = _get_coordinates(node, ids_name)
-                field = QuantityData(
-                    name=f"{ids_name}/{node._path}",
-                    units=node.metadata.units or "",
-                    data=_to_python(node.value),
-                )
+            with IMAS_LOCK:
+                entry = _open_in_stored_dd_version(imas_uri, ids_name, occurrence)
+                with entry:
+                    node = _get_ids_node(
+                        entry,
+                        ids_name,
+                        occurrence,
+                        ids_path,
+                        dd_version=params.dd_version,
+                    )
+                    coordinates = _get_coordinates(node, ids_name)
+                    field = QuantityData(
+                        name=f"{ids_name}/{node._path}",
+                        units=node.metadata.units or "",
+                        data=_to_python(node.value),
+                    )
         except (ValueError, AttributeError, IndexError, KeyError) as exc:
             raise ResponseException(
                 f"Invalid IDS path '{params.path}': {type(exc).__name__}: {exc}"
