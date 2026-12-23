@@ -1,6 +1,11 @@
 """IMAS v1.3 simulation data endpoint: /data."""
 
-from typing import Annotated, Any, NamedTuple, Optional
+import multiprocessing
+import os
+import sys
+import tempfile
+import traceback
+from typing import Annotated, Any, Callable, NamedTuple, Optional, Union
 
 import imas
 import numpy as np
@@ -270,6 +275,114 @@ def _open_in_stored_dd_version(uri: SimDBUrl, ids_name: str, occurrence: int):
     return stored_entry
 
 
+def _read_quantity(
+    uri: SimDBUrl,
+    ids_name: str,
+    occurrence: int,
+    ids_path: str,
+    dd_version: Optional[str],
+) -> tuple[QuantityData, list]:
+    """Read the node at *ids_path* and its coordinates from the IMAS data at *uri*."""
+    with IMAS_LOCK:
+        entry = _open_in_stored_dd_version(uri, ids_name, occurrence)
+        with entry:
+            node = _get_ids_node(
+                entry, ids_name, occurrence, ids_path, dd_version=dd_version
+            )
+            coordinates = _get_coordinates(node, ids_name)
+            field = QuantityData(
+                name=f"{ids_name}/{node._path}",
+                units=node.metadata.units or "",
+                data=_to_python(node.value),
+            )
+    return field, coordinates
+
+
+def _to_http_error(
+    exc: Exception, path: str
+) -> Union[ResponseException, ServerException]:
+    """Map an exception raised while reading IMAS data to an HTTP error."""
+    if isinstance(exc, (ResponseException, ServerException)):
+        return exc
+    if isinstance(exc, (ValueError, AttributeError, IndexError, KeyError)):
+        return ResponseException(
+            f"Invalid IDS path '{path}': {type(exc).__name__}: {exc}"
+        )
+    if isinstance(exc, ImasError):
+        return ServerException(f"Failed to open IMAS data: {type(exc).__name__}: {exc}")
+    msg = str(exc)
+    if "is empty" in msg or "not found" in msg.lower():
+        return ResponseException(f"{type(exc).__name__}: {msg}", 404)
+    return ServerException(f"{type(exc).__name__}: {msg}")
+
+
+# Seconds to wait for a subprocess read before giving up
+SUBPROCESS_READ_TIMEOUT = 300
+
+
+def _subprocess_main(conn, func: Callable, args: tuple, path: str) -> None:
+    """Subprocess entry point: send the result of ``func(*args)`` through *conn*."""
+    try:
+        with tempfile.TemporaryDirectory() as cache_dir:
+            # Private cache so concurrent processes never share IDSDef.xml files
+            os.environ["XDG_CACHE_HOME"] = cache_dir
+            try:
+                conn.send(("ok", func(*args)))
+            except Exception as exc:
+                err = _to_http_error(exc, path)
+                if isinstance(err, ServerException):
+                    traceback.print_exception(exc, file=sys.stderr)
+                conn.send(
+                    (
+                        "error",
+                        isinstance(err, ServerException),
+                        err.message,
+                        err.return_code,
+                    )
+                )
+    finally:
+        conn.close()
+
+
+def _run_in_subprocess(
+    func: Callable, *args: Any, path: str, timeout: Optional[float] = None
+) -> Any:
+    """Return ``func(*args)`` computed in a new process.
+
+    *func* must be importable from a module; errors are raised as
+    :class:`ResponseException` or :class:`ServerException`.
+    """
+    if timeout is None:
+        timeout = SUBPROCESS_READ_TIMEOUT
+    ctx = multiprocessing.get_context("spawn")
+    receiver, sender = ctx.Pipe(duplex=False)
+    process = ctx.Process(target=_subprocess_main, args=(sender, func, args, path))
+    process.start()
+    sender.close()
+    try:
+        if not receiver.poll(timeout):
+            raise ServerException(f"Timed out after {timeout} s reading IMAS data")
+        try:
+            result = receiver.recv()
+        except EOFError:
+            process.join(5)
+            raise ServerException(
+                f"IMAS read process exited unexpectedly (exit code {process.exitcode})"
+            ) from None
+    finally:
+        receiver.close()
+        process.join(5)
+        if process.is_alive():
+            process.kill()
+            process.join()
+    if result[0] == "ok":
+        return result[1]
+    _, is_server_error, message, return_code = result
+    if is_server_error:
+        raise ServerException(message, return_code)
+    raise ResponseException(message, return_code)
+
+
 class _SimulationImasFile(NamedTuple):
     simulation: Any
     imas_file: Any
@@ -309,41 +422,20 @@ class SimulationImasData(Resource):
         except ValueError as exc:
             raise ResponseException(str(exc)) from exc
 
-        try:
-            imas_uri = SimDBUrl(str(result.imas_file.uri))
-            if imas_uri.host:
-                qs = dict(imas_uri.query_params())
-                if "cache_mode" not in qs:
-                    imas_uri = SimDBUrl(str(imas_uri) + "&cache_mode=none")
-            with IMAS_LOCK:
-                entry = _open_in_stored_dd_version(imas_uri, ids_name, occurrence)
-                with entry:
-                    node = _get_ids_node(
-                        entry,
-                        ids_name,
-                        occurrence,
-                        ids_path,
-                        dd_version=params.dd_version,
-                    )
-                    coordinates = _get_coordinates(node, ids_name)
-                    field = QuantityData(
-                        name=f"{ids_name}/{node._path}",
-                        units=node.metadata.units or "",
-                        data=_to_python(node.value),
-                    )
-        except (ValueError, AttributeError, IndexError, KeyError) as exc:
-            raise ResponseException(
-                f"Invalid IDS path '{params.path}': {type(exc).__name__}: {exc}"
-            ) from exc
-        except ImasError as exc:
-            raise ServerException(
-                f"Failed to open IMAS data: {type(exc).__name__}: {exc}"
-            ) from exc
-        except Exception as exc:
-            msg = str(exc)
-            if "is empty" in msg or "not found" in msg.lower():
-                raise ResponseException(f"{type(exc).__name__}: {msg}", 404) from exc
-            raise ServerException(f"{type(exc).__name__}: {msg}") from exc
+        imas_uri = SimDBUrl(str(result.imas_file.uri))
+        if imas_uri.host and "cache_mode" not in dict(imas_uri.query_params()):
+            imas_uri = SimDBUrl(str(imas_uri) + "&cache_mode=none")
+        read_args = (imas_uri, ids_name, occurrence, ids_path, params.dd_version)
+        if imas_uri.host:
+            # UDA keeps per-process connection state, so read in a new process
+            field, coordinates = _run_in_subprocess(
+                _read_quantity, *read_args, path=params.path
+            )
+        else:
+            try:
+                field, coordinates = _read_quantity(*read_args)
+            except Exception as exc:
+                raise _to_http_error(exc, params.path) from exc
 
         return ImasDataResponse(
             simulation=str(result.simulation.uuid),
