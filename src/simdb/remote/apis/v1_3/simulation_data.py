@@ -1,10 +1,13 @@
 """IMAS v1.3 simulation data endpoint: /data."""
 
+import logging
 import multiprocessing
 import os
+import re
 import sys
 import tempfile
 import traceback
+from multiprocessing.process import BaseProcess
 from typing import Annotated, Any, Callable, NamedTuple, Optional, Union
 
 import imas
@@ -36,6 +39,7 @@ from simdb.remote.core.typing import current_app
 from simdb.remote.models import ImasDataQueryParams, ImasDataResponse, QuantityData
 
 api = Namespace("data", path="/")
+logger = logging.getLogger(__name__)
 
 
 # Helpers
@@ -73,7 +77,20 @@ def _parse_ids_path(path: str) -> tuple:
             ) from exc
     else:
         ids_name, occurrence = head, 0
-    return ids_name, occurrence, ids_path
+    return ids_name, occurrence, _metadata_indices_to_ids_path(ids_path)
+
+
+def _metadata_indices_to_ids_path(ids_path: str) -> str:
+    """Convert 1-based SimDB metadata indices (``ec#1``) to IDS path indices
+    (``ec[0]``)."""
+
+    def to_index(match: re.Match) -> str:
+        index = int(match.group(1))
+        if index < 1:
+            raise ValueError(f"Invalid index '#{index}' in path '{ids_path}'")
+        return f"[{index - 1}]"
+
+    return re.sub(r"#(\d+)(?=/|$)", to_index, ids_path)
 
 
 def _get_coordinates(node: IDSPrimitive, ids_name: str) -> list:
@@ -119,16 +136,42 @@ def _resolve_renamed_ids_path(
     stored_version = getattr(ids_obj, "_version", None) or getattr(
         ids_obj, "_dd_version", None
     )
-    current_factory = IDSFactory()
-    if not stored_version or stored_version == current_factory.version:
+    if not stored_version:
         return None
+    return _renamed_path(ids_name, IDSFactory().version, stored_version, ids_path)
 
-    ddmap, _source_is_older = dd_version_map_from_factories(
-        ids_name,
-        IDSFactory(stored_version),
-        current_factory,
+
+_PATH_INDEX = re.compile(r"\[[^\]]*\]|\([^)]*\)")
+
+
+def _renamed_path(
+    ids_name: str, from_version: str, to_version: str, path: str
+) -> Optional[str]:
+    """Return the name of *path* (a path in *from_version*) in *to_version*, if
+    it was renamed between the two versions; element indices are kept."""
+    if from_version == to_version:
+        return None
+    ddmap, from_is_older = dd_version_map_from_factories(
+        ids_name, IDSFactory(from_version), IDSFactory(to_version)
     )
-    return ddmap.new_to_old.path.get(ids_path)
+    mapping = ddmap.old_to_new if from_is_older else ddmap.new_to_old
+    unindexed = _PATH_INDEX.sub("", path)
+    renamed = mapping.path.get(unindexed)
+    if not isinstance(renamed, str) or renamed == unindexed:
+        return None
+    return _with_indices(path, renamed)
+
+
+def _with_indices(indexed_path: str, path: str) -> Optional[str]:
+    """Copy the element indices of *indexed_path* onto the same segments of
+    *path*, or return None if the two paths have different depths."""
+    source, target = indexed_path.split("/"), path.split("/")
+    if len(source) != len(target):
+        return None if _PATH_INDEX.search(indexed_path) else path
+    return "/".join(
+        name + "".join(_PATH_INDEX.findall(segment))
+        for segment, name in zip(source, target)
+    )
 
 
 def _copy_ids_properties(src_props: Any, dst_props: Any) -> None:
@@ -238,7 +281,15 @@ def _get_ids_node(
         )
         minimal = _build_nonlazy_ids(ids_obj, ids_name, node, stored_version)
         converted = imas.convert_ids(minimal, dd_version)
-        node = converted[ids_path] if ids_path else converted
+        try:
+            node = converted[ids_path] if ids_path else converted
+        except (AttributeError, IndexError, KeyError):
+            converted_path = _renamed_path(
+                ids_name, stored_version, dd_version, str(node._path)
+            )
+            if not converted_path:
+                raise
+            node = converted[converted_path]
 
     if not isinstance(node, IDSPrimitive):
         raise ValueError(
@@ -264,13 +315,15 @@ def _open_in_stored_dd_version(uri: SimDBUrl, ids_name: str, occurrence: int):
             ignore_unknown_dd_version=True,
         )
         stored_version = str(ids_obj.ids_properties.version_put.data_dictionary)
-    except Exception:
+    except Exception as exc:
+        logger.warning("Could not read the stored DD version of %s: %s", uri, exc)
         return entry
     if not stored_version or stored_version == entry.factory.version:
         return entry
     try:
         stored_entry = open_imas(uri, dd_version=stored_version)
-    except ImasError:
+    except ImasError as exc:
+        logger.warning("Could not open %s in DD %s: %s", uri, stored_version, exc)
         return entry
     entry.close()
     return stored_entry
@@ -345,6 +398,28 @@ def _subprocess_main(conn, func: Callable, args: tuple, path: str) -> None:
         conn.close()
 
 
+_forkserver_unavailable = False
+
+
+def _start_process(target: Callable, args: tuple) -> BaseProcess:
+    """Start ``target(*args)`` in a process forked from a fork server that has
+    imported this module, or in a spawned process if no fork server can run."""
+    global _forkserver_unavailable
+    if not _forkserver_unavailable:
+        try:
+            ctx = multiprocessing.get_context("forkserver")
+            ctx.set_forkserver_preload([__name__])
+            process = ctx.Process(target=target, args=args)
+            process.start()
+            return process
+        except (ValueError, OSError, EOFError) as exc:
+            _forkserver_unavailable = True
+            logger.warning("Fork server unavailable, spawning processes: %s", exc)
+    process = multiprocessing.get_context("spawn").Process(target=target, args=args)
+    process.start()
+    return process
+
+
 def _run_in_subprocess(
     func: Callable, *args: Any, path: str, timeout: Optional[float] = None
 ) -> Any:
@@ -355,10 +430,8 @@ def _run_in_subprocess(
     """
     if timeout is None:
         timeout = SUBPROCESS_READ_TIMEOUT
-    ctx = multiprocessing.get_context("spawn")
-    receiver, sender = ctx.Pipe(duplex=False)
-    process = ctx.Process(target=_subprocess_main, args=(sender, func, args, path))
-    process.start()
+    receiver, sender = multiprocessing.Pipe(duplex=False)
+    process = _start_process(_subprocess_main, (sender, func, args, path))
     sender.close()
     try:
         if not receiver.poll(timeout):
