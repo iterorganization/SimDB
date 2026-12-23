@@ -119,13 +119,14 @@ def _resolve_renamed_ids_path(
     stored_version = getattr(ids_obj, "_version", None) or getattr(
         ids_obj, "_dd_version", None
     )
-    if not stored_version:
+    current_factory = IDSFactory()
+    if not stored_version or stored_version == current_factory.version:
         return None
 
     ddmap, _source_is_older = dd_version_map_from_factories(
         ids_name,
         IDSFactory(stored_version),
-        IDSFactory(),
+        current_factory,
     )
     return ddmap.new_to_old.path.get(ids_path)
 
