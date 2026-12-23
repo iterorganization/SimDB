@@ -61,10 +61,16 @@ Each simulation becomes one SciCat **derived** dataset:
 | `dataFormat` | `IMAS` if any output is IMAS data |
 | `keywords` | `simdb` and `simdb:<uuid>` |
 | `scientificMetadata` | all SimDB metadata, nested on `.`; ranges stay `{min, max}` |
-| `scientificMetadata.simdb` | UUID, alias, server URL, input and output URIs, parent UUIDs |
+| `scientificMetadata.simdb` | UUID, alias, server URL, input and output URIs, parent UUIDs, and `dropped_metadata` |
 
 SciCat assigns its own PIDs, so the SimDB UUID is kept in
 `scientificMetadata.simdb.uuid` and in the `simdb:<uuid>` keyword.
+
+SciCat stores each dataset in MongoDB, which limits a document to
+[16 MiB](https://www.mongodb.com/docs/current/reference/limits/). To stay well
+under that, if a simulation's metadata is larger than 1 MB as JSON, its largest values (such as 2D arrays) are left out until it
+fits. Their names are listed in `scientificMetadata.simdb.dropped_metadata`;
+the full values stay in SimDB.
 
 ## Running it again
 

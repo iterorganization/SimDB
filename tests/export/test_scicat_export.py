@@ -166,6 +166,23 @@ def test_scientific_metadata_keeps_simdb_metadata_and_identity():
 
 
 @requires_scitacean
+def test_oversized_metadata_values_are_dropped_largest_first():
+    metadata = [
+        {"element": "code.name", "value": "astra"},
+        {"element": "profiles.te", "value": [[1.5] * 20] * 10},
+        {"element": "profiles.ne", "value": [[2.5] * 20] * 5},
+    ]
+    with mock.patch("simdb.export.scicat.MAX_METADATA_BYTES", 1000):
+        dataset = simulation_to_dataset(
+            _sim(PARENT_UUID, "parent", metadata=metadata), OPTIONS
+        )
+
+    assert dataset.meta["simdb"]["dropped_metadata"] == ["profiles.te"]
+    assert dataset.meta["profiles"] == {"ne": [[2.5] * 20] * 5}
+    assert dataset.meta["code"] == {"name": "astra"}
+
+
+@requires_scitacean
 def test_alias_falls_back_to_uuid_and_owner_to_unknown():
     sim = _sim(PARENT_UUID, None, metadata=[])  # type: ignore[arg-type]
     dataset = simulation_to_dataset(sim, OPTIONS)

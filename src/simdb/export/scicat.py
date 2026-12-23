@@ -9,6 +9,7 @@ twice does not create duplicates.
 Requires the optional ``scicat`` extra (``pip install imas-simdb[scicat]``).
 """
 
+import json
 import os.path
 import uuid
 from concurrent.futures import ThreadPoolExecutor
@@ -59,6 +60,11 @@ simulation that was exported more than once does not push a batch over it."""
 
 FETCH_WORKERS = 8
 """Simulations read from SimDB at once; each read is one HTTP round trip."""
+
+MAX_METADATA_BYTES = 1_000_000
+"""JSON size of SimDB metadata copied to a dataset. SciCat stores a dataset as one
+MongoDB document, capped at 16 MB, and MongoDB's encoding of a number array can be
+several times larger than its JSON, so this leaves a wide margin."""
 
 ProgressCallback = Callable[[str, int, int], None]
 """Called with (phase, done, total) as the export advances."""
@@ -142,6 +148,7 @@ def simulation_to_dataset(
     _require_scitacean()
     flat_meta = {m.element: _jsonable(m.value) for m in sim.metadata.root}
     sim_uuid = str(sim.uuid)
+    dropped = _drop_largest(flat_meta, MAX_METADATA_BYTES)
 
     scientific_meta = unflatten_dict(flat_meta)
     scientific_meta["simdb"] = {
@@ -151,6 +158,7 @@ def simulation_to_dataset(
         "inputs": [f.uri for f in sim.inputs.root],
         "outputs": [f.uri for f in sim.outputs.root],
         "parents": [str(p.uuid) for p in sim.parents],
+        "dropped_metadata": dropped,
     }
 
     code_name = flat_meta.get("code.name")
@@ -321,6 +329,23 @@ def _file_dir(file: FileData) -> Optional[str]:
     if uri.scheme == "imas" and not is_legacy_imas_uri(uri):
         return dict(uri.query_params())["path"]
     return None
+
+
+def _drop_largest(meta: Dict[str, Any], max_bytes: int) -> List[str]:
+    """Remove the largest values from ``meta`` until its JSON fits ``max_bytes``.
+
+    Returns the removed names. They stay in SimDB; SciCat only gets the rest.
+    """
+    sizes = {k: len(json.dumps(v, default=str)) for k, v in meta.items()}
+    total = sum(sizes.values())
+    dropped = []
+    for key in sorted(sizes, key=sizes.__getitem__, reverse=True):
+        if total <= max_bytes:
+            break
+        del meta[key]
+        total -= sizes[key]
+        dropped.append(key)
+    return sorted(dropped)
 
 
 def _require_scitacean() -> None:
