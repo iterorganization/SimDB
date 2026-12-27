@@ -86,7 +86,9 @@ def check_auth(config: Config, request: Request) -> Optional[User]:
     username = auth.username if auth is not None else None
     password = auth.password if auth is not None else None
     if username == "admin":
-        if password == config.get_option("server.admin_password"):
+        if "admin_password" not in config.get_section("server"):
+            raise AuthenticationError(f"Authentication failed for user {username} (no admin_password defined)")
+        elif password == config.get_option("server.admin_password"):
             return User("admin", None)
         else:
             raise AuthenticationError(f"Authentication failed for user {username}")
