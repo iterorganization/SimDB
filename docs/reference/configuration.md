@@ -131,6 +131,8 @@ uppercase it:
 | --- | --- |
 | `remote.iter.url` | `SIMDB_REMOTE_ITER_URL` |
 | `user.email` | `SIMDB_USER_EMAIL` |
+| `flask.debug` | `SIMDB_FLASK_DEBUG` |
+| `flask.testing` | `SIMDB_FLASK_TESTING` |
 
 SimDB also recognises these special variables:
 
