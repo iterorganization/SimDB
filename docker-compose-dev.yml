@@ -35,6 +35,8 @@ services:
     image: simdb-dev:${SIMDB_TAG:-local}
     environment:
       IMAS_LOCAL_HOSTS: localhost
+      SIMDB_FLASK_DEBUG: ${SIMDB_FLASK_DEBUG:-true}
+      SIMDB_FLASK_TESTING: ${SIMDB_FLASK_TESTING:-true}
       SIMDB_DEPLOYMENT: ${SIMDB_DEPLOYMENT:-local}
       SIMDB_GIT_BRANCH: ${SIMDB_GIT_BRANCH:-unknown}
       SIMDB_GIT_COMMIT: ${SIMDB_GIT_COMMIT:-unknown}

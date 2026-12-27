@@ -52,10 +52,13 @@ See [Set up PostgreSQL](../how-to/operate-server/set-up-postgresql.md).
 | Option | Required | Description |
 | --- | --- | --- |
 | `secret_key` | Yes | Key used to sign server messages and authentication tokens. Use at least 20 characters. |
-| `flask_env` | No | `development` or `production`. Defaults to `production`. |
-| `debug` | No | `True`/`False`. Defaults to `True` when `flask_env=development`, otherwise `False`. |
-| `testing` | No | `True`/`False`: propagate exceptions instead of handling them. Defaults to `False`. |
+| `debug` | No | `True`/`False`: enables Flask debug behavior. Defaults to `False`; do not enable in production. |
+| `testing` | No | `True`/`False`: propagate exceptions instead of handling them. Defaults to `False`; intended for tests and development. |
 | `swagger_ui_doc_expansion` | No | Default Swagger UI state: `none`, `list`, or `full`. |
+
+For development with Docker Compose, `docker-compose-dev.yml` enables `debug` and
+`testing` for the web service using `SIMDB_FLASK_DEBUG` and `SIMDB_FLASK_TESTING`.
+These environment variables override the corresponding config options.
 
 ## `[validation]`
 
@@ -201,9 +204,6 @@ users = admin,user1,user2
 
 ```ini
 [flask]
-flask_env = development
-debug = True
-testing = True
 secret_key = CHANGE_ME_TO_A_LONG_RANDOM_STRING
 
 [server]
